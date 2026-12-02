@@ -11,7 +11,7 @@ Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
 ' MIT License / Copyright (c) hanamichi77777
-Private Const BIDI_WRAPPER_VERSION As String = "8.3"
+Private Const BIDI_WRAPPER_VERSION As String = "8.4"
 '
 ' BiDiCommandWrapper owns command policy, recovery and SPA synchronization;
 ' BiDiSocketCommunicator owns transport and request IDs.
@@ -1143,7 +1143,7 @@ Private Sub DispatchGlobalEvents(ByVal json As Object, Optional ByRef rawText As
             If m_debugMode And method = "network.fetchError" Then
                 Dim blockedUrl As String
                 blockedUrl = GetPathString(json, "params.request.url")
-                If Len(blockedUrl) > 0 And m_blockingPatterns.count > 0 Then
+                If Len(blockedUrl) > 0 And m_blockingPatterns.Count > 0 Then
                     Dim tok As Variant
                     For Each tok In m_blockingPatterns
                         If UrlMatchesPattern(blockedUrl, CStr(tok)) Then
@@ -1375,7 +1375,7 @@ Private Sub RemoveContextScopedSubscriptionRegistry(ByVal contextId As String)
     ' Remove dead-context keys from the active delta registry, but retain their server-issued
     ' subscription IDs for the next ClearState/Shutdown unsubscribe.
     If m_activeSubscriptions Is Nothing Then Exit Sub
-    If m_activeSubscriptions.count = 0 Then Exit Sub
+    If m_activeSubscriptions.Count = 0 Then Exit Sub
 
     Dim suffix As String
     suffix = "|" & contextId
@@ -1483,7 +1483,7 @@ Private Sub ArmNewContextCapture(ByVal ownerContextId As String, _
     m_newContextDroppedEventsAtArm = CurrentLifecycleRelevantLossCount()
     m_newContextArmed = True
     LogSignalLine "[NEW-CONTEXT-ARM] owner=" & ownerContextId & _
-                  " | baselineCount=" & CStr(m_newContextBaseline.count) & _
+                  " | baselineCount=" & CStr(m_newContextBaseline.Count) & _
                   " | droppedBase=" & CStr(m_newContextDroppedEventsAtArm)
 End Sub
 
@@ -1639,9 +1639,9 @@ End Function
 
 Private Function TryGetDownloadCorrelationValue(ByVal p As Object, _
                                                 ByVal key As String, _
-                                                ByRef value As String) As Boolean
-    If Not TryGetScalarTextField(p, key, value) Then Exit Function
-    TryGetDownloadCorrelationValue = (Len(value) > 0)
+                                                ByRef Value As String) As Boolean
+    If Not TryGetScalarTextField(p, key, Value) Then Exit Function
+    TryGetDownloadCorrelationValue = (Len(Value) > 0)
 End Function
 
 Private Function TryBuildDownloadBatchCorrelationKey(ByVal p As Object, _
@@ -1787,7 +1787,7 @@ Private Sub HandleDownloadBatchWillBeginEvent(ByVal json As Object, ByVal p As O
     tx.Add "filePath", vbNullString
 
     m_downloadBatchTransactions.Add correlationKey, tx
-    m_downloadStartedCount = m_downloadBatchTransactions.count
+    m_downloadStartedCount = m_downloadBatchTransactions.Count
 
     If Len(collisionFirstKey) > 0 And Not m_downloadBatchFilenameCollision Then
         m_downloadBatchFilenameCollision = True
@@ -1897,7 +1897,7 @@ End Function
 
 Private Function AllDownloadBatchTransactionsTerminal() As Boolean
     If m_downloadBatchTransactions Is Nothing Then Exit Function
-    If m_downloadBatchTransactions.count <> m_downloadBatchExpectedCount Then Exit Function
+    If m_downloadBatchTransactions.Count <> m_downloadBatchExpectedCount Then Exit Function
 
     Dim key As Variant
     Dim tx As Dictionary
@@ -2103,25 +2103,25 @@ End Function
 Private Function NormalizeDownloadTriggerXpaths(ByVal triggerXpaths As Variant, _
                                                 ByVal methodName As String) As Collection
     Dim result As New Collection
-    Dim item As Variant
+    Dim Item As Variant
     Dim s As String
 
     On Error GoTo InvalidInput
 
     If IsObject(triggerXpaths) Then
         If TypeName(triggerXpaths) <> "Collection" Then GoTo InvalidInput
-        For Each item In triggerXpaths
-            If IsObject(item) Or IsNull(item) Then GoTo InvalidInput
-            s = Trim$(CStr(item))
+        For Each Item In triggerXpaths
+            If IsObject(Item) Or IsNull(Item) Then GoTo InvalidInput
+            s = Trim$(CStr(Item))
             If Len(s) = 0 Then GoTo InvalidInput
             result.Add s
-        Next item
+        Next Item
     ElseIf IsArray(triggerXpaths) Then
         Dim i As Long
         For i = LBound(triggerXpaths) To UBound(triggerXpaths)
-            item = triggerXpaths(i)
-            If IsObject(item) Or IsNull(item) Then GoTo InvalidInput
-            s = Trim$(CStr(item))
+            Item = triggerXpaths(i)
+            If IsObject(Item) Or IsNull(Item) Then GoTo InvalidInput
+            s = Trim$(CStr(Item))
             If Len(s) = 0 Then GoTo InvalidInput
             result.Add s
         Next i
@@ -2132,7 +2132,7 @@ Private Function NormalizeDownloadTriggerXpaths(ByVal triggerXpaths As Variant, 
         result.Add s
     End If
 
-    If result.count = 0 Then GoTo InvalidInput
+    If result.Count = 0 Then GoTo InvalidInput
     Set NormalizeDownloadTriggerXpaths = result
     Exit Function
 
@@ -2298,7 +2298,7 @@ Private Sub CaptureLastDownloadFailureDiagnostic(ByVal errNum As Long, _
         d.Add "batchStartedCount", 0
         d.Add "batchTerminalCount", 0
     Else
-        d.Add "batchStartedCount", m_downloadBatchTransactions.count
+        d.Add "batchStartedCount", m_downloadBatchTransactions.Count
         d.Add "batchTerminalCount", DownloadBatchTerminalCount()
     End If
     d.Add "batchOverStarted", m_downloadBatchOverStarted
@@ -2374,7 +2374,7 @@ Private Sub SetGlobalDownloadBehavior(ByVal behaviorType As String, _
     m_downloadBehaviorCleanupRequired = True
     m_downloadBehaviorStateUnknown = True
 
-    On Error GoTo Failed
+    On Error GoTo failed
 
     Dim strRes As String
     strRes = ExecuteBiDiCommand("browser.setDownloadBehavior", params, True, _
@@ -2387,7 +2387,7 @@ Private Sub SetGlobalDownloadBehavior(ByVal behaviorType As String, _
     If clearBehavior Then m_downloadBehaviorCleanupRequired = False
     Exit Sub
 
-Failed:
+failed:
     Dim savedErrNum As Long: savedErrNum = Err.Number
     Dim savedErrSrc As String: savedErrSrc = Err.source
     Dim savedErrDesc As String: savedErrDesc = Err.description
@@ -2471,7 +2471,7 @@ Public Function ExecuteDownloads(ByVal triggerXpaths As Variant, _
                                  Optional ByVal requireUnlocker As Boolean = False) As Dictionary
     Const METHOD_NAME As String = "ExecuteDownloads"
     Dim kind As ElementLocatorKind
-    On Error GoTo Failed
+    On Error GoTo failed
     kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME)
 
     Dim triggers As Collection
@@ -2486,7 +2486,7 @@ Public Function ExecuteDownloads(ByVal triggerXpaths As Variant, _
         METHOD_NAME, allowCrossContext)
     Exit Function
 
-Failed:
+failed:
     Dim errorNumber As Long: errorNumber = Err.Number
     Dim errorSource As String: errorSource = Err.source
     Dim errorDescription As String: errorDescription = Err.description
@@ -2511,7 +2511,7 @@ Private Function ExecuteDownloadsCore(ByVal triggerLocatorKind As ElementLocator
     Dim captureGeneration As Long
     captureGeneration = m_exclusiveCaptureGeneration
 
-    On Error GoTo Failed
+    On Error GoTo failed
 
     ' A new download attempt supersedes any prior batch-failure grace period.
     m_downloadForensicGraceArmed = False
@@ -2556,7 +2556,7 @@ Private Function ExecuteDownloadsCore(ByVal triggerLocatorKind As ElementLocator
 
     ProcessRecorderQueue
     RequireCurrentCaptureGeneration captureGeneration, methodName
-    ArmDownloadBatch targetCtx, resolvedTriggerIds.count, allowCrossContext
+    ArmDownloadBatch targetCtx, resolvedTriggerIds.Count, allowCrossContext
     downloadCaptureInitialized = True
 
     Dim triggerSharedId As Variant
@@ -2583,7 +2583,7 @@ Private Function ExecuteDownloadsCore(ByVal triggerLocatorKind As ElementLocator
         clickErrSrc = Err.source
         clickErrDesc = Err.description
         Err.Clear
-        On Error GoTo Failed
+        On Error GoTo failed
 
         RequireCurrentCaptureGeneration captureGeneration, methodName, _
             "The trigger click may already have been dispatched and a download may already have " & _
@@ -2621,7 +2621,7 @@ Private Function ExecuteDownloadsCore(ByVal triggerLocatorKind As ElementLocator
     Set ExecuteDownloadsCore = result
     Exit Function
 
-Failed:
+failed:
     Dim savedErrNum As Long: savedErrNum = Err.Number
     Dim savedErrSrc As String: savedErrSrc = Err.source
     Dim savedErrDesc As String: savedErrDesc = Err.description
@@ -2804,13 +2804,13 @@ End Function
 
 Private Function TryGetWindowContextTitle(ByVal contextId As String, _
                                           ByRef titleText As String) As Boolean
-    On Error GoTo Failed
+    On Error GoTo failed
 
     titleText = ExecuteGetTitleByContextId(contextId)
     TryGetWindowContextTitle = True
     Exit Function
 
-Failed:
+failed:
     Dim errNum As Long: errNum = Err.Number
     Dim errSrc As String: errSrc = Err.source
     Dim errDesc As String: errDesc = Err.description
@@ -2829,7 +2829,7 @@ End Function
 
 Private Function TryGetWindowContextReadyState(ByVal contextId As String, _
                                                ByRef readyState As String) As Boolean
-    On Error GoTo Failed
+    On Error GoTo failed
 
     readyState = CStr(GetCleanResult(CallScript( _
                     "return document.readyState;", , contextId, _
@@ -2837,7 +2837,7 @@ Private Function TryGetWindowContextReadyState(ByVal contextId As String, _
     TryGetWindowContextReadyState = True
     Exit Function
 
-Failed:
+failed:
     Dim errNum As Long: errNum = Err.Number
     Dim errSrc As String: errSrc = Err.source
     Dim errDesc As String: errDesc = Err.description
@@ -2892,14 +2892,14 @@ Public Function ExecuteOpenNewContext(ByVal triggerXPath As Variant, _
                                       Optional ByVal requireUnlocker As Boolean = False) As Dictionary
     Const METHOD_NAME As String = "ExecuteOpenNewContext"
     Dim kind As ElementLocatorKind
-    On Error GoTo Failed
+    On Error GoTo failed
     kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, triggerXPath)
 
     Set ExecuteOpenNewContext = ExecuteOpenNewContextCore( _
         kind, triggerXPath, searchTimeoutMs, timeoutMs, ownerContextId, METHOD_NAME)
     Exit Function
 
-Failed:
+failed:
     Dim errorNumber As Long: errorNumber = Err.Number
     Dim errorSource As String: errorSource = Err.source
     Dim errorDescription As String: errorDescription = Err.description
@@ -2923,7 +2923,7 @@ Private Function ExecuteOpenNewContextCore(ByVal triggerLocatorKind As ElementLo
     Dim captureGeneration As Long
     captureGeneration = m_exclusiveCaptureGeneration
 
-    On Error GoTo Failed
+    On Error GoTo failed
 
     Dim vTimeout As Long
     vTimeout = SanitizeMs(timeoutMs, "timeoutMs", 10000, 1)
@@ -2964,7 +2964,7 @@ Private Function ExecuteOpenNewContextCore(ByVal triggerLocatorKind As ElementLo
     clickErrNum = Err.Number
     clickErrSrc = Err.source
     clickErrDesc = Err.description
-    On Error GoTo Failed
+    On Error GoTo failed
 
     RequireCurrentCaptureGeneration captureGeneration, methodName, _
         "The trigger click may already have been dispatched and a new browsing context may " & _
@@ -2990,7 +2990,7 @@ Private Function ExecuteOpenNewContextCore(ByVal triggerLocatorKind As ElementLo
     Set ExecuteOpenNewContextCore = result
     Exit Function
 
-Failed:
+failed:
     Dim captureErrNum As Long: captureErrNum = Err.Number
     Dim captureErrSrc As String: captureErrSrc = Err.source
     Dim captureErrDesc As String: captureErrDesc = Err.description
@@ -3054,11 +3054,11 @@ Public Function ExecuteGetTitleByContextId(ByVal contextId As String) As String
     ExecuteGetTitleByContextId = CStr(GetCleanResult(strRes))
 End Function
 
-Public Function ExecuteHandleUserPrompt(ByVal accept As Boolean, Optional ByVal userText As String = "", Optional ByVal contextId As String = "") As String
+Public Function ExecuteHandleUserPrompt(ByVal Accept As Boolean, Optional ByVal userText As String = "", Optional ByVal contextId As String = "") As String
     Dim targetCtx As String: targetCtx = ResolveTargetContext(contextId)
     Dim params As New Dictionary
     params.Add "context", targetCtx
-    params.Add "accept", accept
+    params.Add "accept", Accept
     If Len(userText) > 0 Then params.Add "userText", userText
 
     ' Preserve dispatch failures before attempting to validate any response text. handleUserPrompt
@@ -3100,7 +3100,7 @@ End Function
 ' frame that tab has when arming. It stays armed until that dialog arrives or
 ' DisarmUserPromptAnswer, so a dialog opened later by a timer is still answered. userText is sent
 ' only to prompt(). Dialogs in other tabs are left alone.
-Public Sub ArmUserPromptAnswer(ByVal accept As Boolean, _
+Public Sub ArmUserPromptAnswer(ByVal Accept As Boolean, _
                                Optional ByVal userText As String = "", _
                                Optional ByVal contextId As String = "")
     If socket_ Is Nothing Then
@@ -3118,8 +3118,8 @@ Public Sub ArmUserPromptAnswer(ByVal accept As Boolean, _
     Dim frameIds As String
     frameIds = UserPromptFrameContextIds(targetCtx)
 
-    socket_.ArmUserPromptAnswer accept, targetCtx, userText, frameIds
-    LogSignalLine "[USER-PROMPT-ARM] accept=" & IIf(accept, "true", "false") & _
+    socket_.ArmUserPromptAnswer Accept, targetCtx, userText, frameIds
+    LogSignalLine "[USER-PROMPT-ARM] accept=" & IIf(Accept, "true", "false") & _
                   " | userTextLen=" & CStr(Len(userText)) & PromptContextSuffix(targetCtx)
 End Sub
 
@@ -3299,7 +3299,7 @@ Public Function ExecuteNavigateAndGetStatus(ByVal targetUrl As String, _
     Dim captureGeneration As Long
     captureGeneration = m_exclusiveCaptureGeneration
 
-    On Error GoTo Failed
+    On Error GoTo failed
 
     If m_navHttpCaptureInProgress Then
         Err.Raise ERR_REENTRANT_CAPTURE, "BiDi:" & METHOD_NAME, _
@@ -3374,7 +3374,7 @@ Public Function ExecuteNavigateAndGetStatus(ByVal targetUrl As String, _
         navDesc = Err.description
         navSrc = Err.source
         Err.Clear
-        On Error GoTo Failed
+        On Error GoTo failed
 
         RequireCurrentCaptureGeneration captureGeneration, METHOD_NAME, _
             "browsingContext.navigate may already have been accepted; do not blindly retry the operation."
@@ -3462,18 +3462,18 @@ succeeded:
     RequireCurrentCaptureGeneration captureGeneration, METHOD_NAME, _
         "browsingContext.navigate may already have been accepted; do not blindly retry the operation."
     ExecuteNavigateAndGetStatus = resultText
-    GoTo CleanUp
+    GoTo cleanup
 
-Failed:
+failed:
     Dim savedErrNum As Long
     Dim savedErrSrc As String
     Dim savedErrDesc As String
     savedErrNum = Err.Number
     savedErrSrc = Err.source
     savedErrDesc = Err.description
-    Resume CleanUp
+    Resume cleanup
 
-CleanUp:
+cleanup:
     ' Cleanup must never replace an already-determined navigation outcome.
     On Error Resume Next
 
@@ -3558,10 +3558,10 @@ End Function
 Public Function ExecuteEnableResourceBlocking(ByVal patterns As Variant) As String
     Dim params As New Dictionary
     Dim urlList As New Collection
-    Dim item As Variant
+    Dim Item As Variant
 
     If IsArray(patterns) Then
-        For Each item In patterns: urlList.Add CStr(item): Next
+        For Each Item In patterns: urlList.Add CStr(Item): Next
     Else
         urlList.Add CStr(patterns)
     End If
@@ -3593,7 +3593,7 @@ Public Function ExecuteEnableResourceBlocking(ByVal patterns As Variant) As Stri
         Next
         
         If m_debugMode Then
-            Debug.Print "CDP ResourceBlocking: ENABLED. " & urlList.count & " URL pattern(s) installed."
+            Debug.Print "CDP ResourceBlocking: ENABLED. " & urlList.Count & " URL pattern(s) installed."
         End If
         ExecuteEnableResourceBlocking = resObj("Json")
     End If
@@ -3611,7 +3611,7 @@ Public Function ExecuteIsElementVisible(ByVal xpath As Variant, _
                                         Optional ByVal requireUnlocker As Boolean = False) As Boolean
     Const METHOD_NAME As String = "ExecuteIsElementVisible"
     Dim kind As ElementLocatorKind
-    On Error GoTo Failed
+    On Error GoTo failed
     kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, xpath)
 
     Dim vSearchTimeout As Long
@@ -3630,7 +3630,7 @@ Public Function ExecuteIsElementVisible(ByVal xpath As Variant, _
         False, contextId, METHOD_NAME))
     Exit Function
 
-Failed:
+failed:
     Dim errorNumber As Long: errorNumber = Err.Number
     Dim errorSource As String: errorSource = Err.source
     Dim errorDescription As String: errorDescription = Err.description
@@ -3644,7 +3644,7 @@ Public Function ExecuteGetText(ByVal xpath As Variant, _
                                Optional ByVal requireUnlocker As Boolean = False) As String
     Const METHOD_NAME As String = "ExecuteGetText"
     Dim kind As ElementLocatorKind
-    On Error GoTo Failed
+    On Error GoTo failed
     kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, xpath)
 
     Dim noValue As Variant
@@ -3654,7 +3654,7 @@ Public Function ExecuteGetText(ByVal xpath As Variant, _
         False, contextId, METHOD_NAME))
     Exit Function
 
-Failed:
+failed:
     Dim errorNumber As Long: errorNumber = Err.Number
     Dim errorSource As String: errorSource = Err.source
     Dim errorDescription As String: errorDescription = Err.description
@@ -3669,7 +3669,7 @@ Public Function ExecuteGetAttribute(ByVal xpath As Variant, _
                                     Optional ByVal requireUnlocker As Boolean = False) As Variant
     Const METHOD_NAME As String = "ExecuteGetAttribute"
     Dim kind As ElementLocatorKind
-    On Error GoTo Failed
+    On Error GoTo failed
     kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, xpath)
 
     ExecuteGetAttribute = ExecuteElementActionCore( _
@@ -3678,7 +3678,7 @@ Public Function ExecuteGetAttribute(ByVal xpath As Variant, _
         False, contextId, METHOD_NAME)
     Exit Function
 
-Failed:
+failed:
     Dim errorNumber As Long: errorNumber = Err.Number
     Dim errorSource As String: errorSource = Err.source
     Dim errorDescription As String: errorDescription = Err.description
@@ -3693,7 +3693,7 @@ Public Function ExecuteGetProperty(ByVal xpath As Variant, _
                                    Optional ByVal requireUnlocker As Boolean = False) As Variant
     Const METHOD_NAME As String = "ExecuteGetProperty"
     Dim kind As ElementLocatorKind
-    On Error GoTo Failed
+    On Error GoTo failed
     kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, xpath)
 
     ExecuteGetProperty = ExecuteElementActionCore( _
@@ -3702,7 +3702,7 @@ Public Function ExecuteGetProperty(ByVal xpath As Variant, _
         False, contextId, METHOD_NAME)
     Exit Function
 
-Failed:
+failed:
     Dim errorNumber As Long: errorNumber = Err.Number
     Dim errorSource As String: errorSource = Err.source
     Dim errorDescription As String: errorDescription = Err.description
@@ -3716,7 +3716,7 @@ Public Function ExecuteGetOuterHtml(ByVal xpath As Variant, _
                                     Optional ByVal requireUnlocker As Boolean = False) As String
     Const METHOD_NAME As String = "ExecuteGetOuterHtml"
     Dim kind As ElementLocatorKind
-    On Error GoTo Failed
+    On Error GoTo failed
     kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, xpath)
 
     Dim noValue As Variant
@@ -3726,22 +3726,22 @@ Public Function ExecuteGetOuterHtml(ByVal xpath As Variant, _
         False, contextId, METHOD_NAME))
     Exit Function
 
-Failed:
+failed:
     Dim errorNumber As Long: errorNumber = Err.Number
     Dim errorSource As String: errorSource = Err.source
     Dim errorDescription As String: errorDescription = Err.description
     ReraiseElementLocatorError kind, errorNumber, errorSource, errorDescription, METHOD_NAME
 End Function
 
-Private Function NewLocalValue(ByVal valueType As String, ByVal value As Variant) As Dictionary
-    Dim item As New Dictionary
-    item.Add "type", valueType: item.Add "value", value
-    Set NewLocalValue = item
+Private Function NewLocalValue(ByVal valueType As String, ByVal Value As Variant) As Dictionary
+    Dim Item As New Dictionary
+    Item.Add "type", valueType: Item.Add "value", Value
+    Set NewLocalValue = Item
 End Function
 
 Private Function NewElementReference(ByVal sharedId As String) As Dictionary
-    Dim item As New Dictionary: item.Add "sharedId", sharedId
-    Set NewElementReference = item
+    Dim Item As New Dictionary: Item.Add "sharedId", sharedId
+    Set NewElementReference = Item
 End Function
 
 Private Function NewElementArgs(ByVal sharedId As String, _
@@ -3760,7 +3760,7 @@ Private Function ReplaceFirstElementReference(ByVal sourceArgs As Collection, _
 
     rebuilt.Add NewElementReference(sharedId)
 
-    For i = 2 To sourceArgs.count
+    For i = 2 To sourceArgs.Count
         If IsObject(sourceArgs(i)) Then
             Dim itemObject As Object
             Set itemObject = sourceArgs(i)
@@ -3808,45 +3808,45 @@ Private Function IsStaleElementFailure(ByVal errNum As Long, _
     End If
 End Function
 
-Private Sub ValidateDomMemberName(ByVal value As String, _
+Private Sub ValidateDomMemberName(ByVal Value As String, _
                                   ByVal parameterName As String, _
                                   ByVal callerName As String)
-    If Len(value) = 0 Then
+    If Len(Value) = 0 Then
         Err.Raise ERR_ACTION_FAILED, "BiDi:" & callerName, parameterName & " must not be empty."
     End If
-    If InStr(value, Chr$(0)) > 0 Then
+    If InStr(Value, Chr$(0)) > 0 Then
         Err.Raise ERR_ACTION_FAILED, "BiDi:" & callerName, _
                   parameterName & " contains a null byte (Chr$(0))."
     End If
 End Sub
 
-Private Function RequireBooleanResult(ByVal value As Variant, _
+Private Function RequireBooleanResult(ByVal Value As Variant, _
                                       ByVal callerName As String, _
                                       ByVal resultName As String) As Boolean
-    If IsEmpty(value) Or IsNull(value) Or IsObject(value) Or VarType(value) <> vbBoolean Then
+    If IsEmpty(Value) Or IsNull(Value) Or IsObject(Value) Or VarType(Value) <> vbBoolean Then
         Err.Raise ERR_ACTION_FAILED, "BiDi:" & callerName, _
                   "The " & resultName & " result was not a Boolean value."
     End If
-    RequireBooleanResult = CBool(value)
+    RequireBooleanResult = CBool(Value)
 End Function
 
-Private Function RequireStringResult(ByVal value As Variant, _
+Private Function RequireStringResult(ByVal Value As Variant, _
                                      ByVal callerName As String, _
                                      ByVal resultName As String) As String
-    If IsEmpty(value) Or IsNull(value) Or IsObject(value) Then
+    If IsEmpty(Value) Or IsNull(Value) Or IsObject(Value) Then
         Err.Raise ERR_ACTION_FAILED, "BiDi:" & callerName, _
                   "The " & resultName & " result was not a string value."
     End If
-    RequireStringResult = CStr(value)
+    RequireStringResult = CStr(Value)
 End Function
 
-Private Function RequireScalarResult(ByVal value As Variant, _
+Private Function RequireScalarResult(ByVal Value As Variant, _
                                      ByVal callerName As String, _
                                      ByVal invalidMessage As String) As Variant
-    If IsEmpty(value) Or IsObject(value) Then
+    If IsEmpty(Value) Or IsObject(Value) Then
         Err.Raise ERR_ACTION_FAILED, "BiDi:" & callerName, invalidMessage
     End If
-    RequireScalarResult = value
+    RequireScalarResult = Value
 End Function
 
 Public Function ExecuteSessionSubscribe(ByVal events As Variant, _
@@ -3873,7 +3873,7 @@ Public Function ExecuteSessionSubscribe(ByVal events As Variant, _
     Dim c As Variant
     If contexts Is Nothing Then
         targetCtxs.Add ""
-    ElseIf contexts.count = 0 Then
+    ElseIf contexts.Count = 0 Then
         targetCtxs.Add ""
     Else
         For Each c In contexts
@@ -3899,10 +3899,10 @@ Public Function ExecuteSessionSubscribe(ByVal events As Variant, _
             End If
         Next i
 
-        If eventsToRequest.count = 0 Then
+        If eventsToRequest.Count = 0 Then
             If m_debugMode And Not Silent Then Debug.Print "BiDi: Subscription skipped (already active)."
         Else
-            ReDim finalArr(eventsToRequest.count - 1)
+            ReDim finalArr(eventsToRequest.Count - 1)
             i = 0
             For Each v In eventsToRequest
                 finalArr(i) = CStr(v): i = i + 1
@@ -3977,7 +3977,7 @@ Private Sub ReleaseNavigationResponseStartedSubscriptionBestEffort( _
     If socket_ Is Nothing Then Exit Sub
     If socket_.state <> StateConnected Then Exit Sub
 
-    On Error GoTo Failed
+    On Error GoTo failed
 
     Dim ids(0 To 0) As String
     ids(0) = ownedSubscriptionId
@@ -4007,7 +4007,7 @@ Private Sub ReleaseNavigationResponseStartedSubscriptionBestEffort( _
     End If
     Exit Sub
 
-Failed:
+failed:
     ' Navigation outcome/status remains primary. Keep the registry entry so ClearState can retry
     ' cleanup later instead of pretending the remote subscription is gone.
     If m_debugMode Then
@@ -4138,18 +4138,18 @@ End Sub
 ' browsingContext.navigate waits to interactive at the protocol layer. waitMode controls
 ' only the additional bounded wrapper-side settlement after the command returns. A5 caps command
 ' correlation ownership independently from the browser-side operation timeout.
-Private Function ExecuteBrowsingContextNavigate(ByVal url As String, _
+Private Function ExecuteBrowsingContextNavigate(ByVal Url As String, _
                                     Optional ByVal waitMode As String = "complete", _
                                     Optional ByVal minStableMs As Long = DEFAULT_IDLE_STABLE_MS, _
                                     Optional ByVal maxTimeoutMs As Long = DEFAULT_IDLE_TIMEOUT_MS, _
                                     Optional ByVal contextId As String = "") As String
     ResetLastSyncState
     Dim targetCtx As String: targetCtx = ResolveTargetContext(contextId)
-    Dim preNavOrigin As String: preNavOrigin = socket_.ExtractOrigin(url)
+    Dim preNavOrigin As String: preNavOrigin = socket_.ExtractOrigin(Url)
 
     Dim params As New Dictionary
     params.Add "context", targetCtx
-    params.Add "url", url
+    params.Add "url", Url
     params.Add "wait", "interactive"
 
     ' Explicit child/popup/frame targets must never be retargeted to the main context.
@@ -4347,9 +4347,9 @@ Private Function NavigationHttpCaptureLossSinceArm() As Long
     NavigationHttpCaptureLossSinceArm = delta
 End Function
 
-Private Function IsHttpNavigationUrl(ByVal value As String) As Boolean
+Private Function IsHttpNavigationUrl(ByVal Value As String) As Boolean
     Dim normalized As String
-    normalized = LCase$(Trim$(value))
+    normalized = LCase$(Trim$(Value))
 
     IsHttpNavigationUrl = _
         (Left$(normalized, 7) = "http://" Or Left$(normalized, 8) = "https://")
@@ -4415,7 +4415,7 @@ Private Sub SettleAfterNavigation(ByVal contextId As String, _
     ' marks its own start; after navigate, nav-end already marks it.
     If Not m_fifoPhaseSettleMarked Then NoteFifoPhase "settle-begin"
     m_fifoPhaseSettleMarked = False
-    On Error GoTo Failed
+    On Error GoTo failed
 
     Dim urlStable As Boolean
     urlStable = WaitForUrlStability(contextId, 1000, maxTimeoutMs)
@@ -4434,7 +4434,7 @@ Private Sub SettleAfterNavigation(ByVal contextId As String, _
     End If
     Exit Sub
 
-Failed:
+failed:
     Dim errorNumber As Long: errorNumber = Err.Number
     Dim errorSource As String: errorSource = Err.source
     Dim errorDescription As String: errorDescription = Err.description
@@ -4598,7 +4598,7 @@ Public Function ExecuteClick(ByVal xpath As Variant, _
                              Optional ByVal requireUnlocker As Boolean = False) As String
     Const METHOD_NAME As String = "ExecuteClick"
     Dim kind As ElementLocatorKind
-    On Error GoTo Failed
+    On Error GoTo failed
     kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, xpath)
 
     Dim noValue As Variant
@@ -4608,7 +4608,7 @@ Public Function ExecuteClick(ByVal xpath As Variant, _
         checkUrl, contextId, METHOD_NAME, True))
     Exit Function
 
-Failed:
+failed:
     Dim errorNumber As Long: errorNumber = Err.Number
     Dim errorSource As String: errorSource = Err.source
     Dim errorDescription As String: errorDescription = Err.description
@@ -4629,7 +4629,7 @@ Public Function ExecuteInputValue(ByVal xpath As Variant, _
                                   Optional ByVal requireUnlocker As Boolean = False) As String
     Const METHOD_NAME As String = "ExecuteInputValue"
     Dim kind As ElementLocatorKind
-    On Error GoTo Failed
+    On Error GoTo failed
     kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, xpath)
 
     ' useNativeKeys has no default so an omitted argument is detectable (IsMissing).
@@ -4649,7 +4649,7 @@ Public Function ExecuteInputValue(ByVal xpath As Variant, _
         METHOD_NAME, selectAllFirst)
     Exit Function
 
-Failed:
+failed:
     Dim errorNumber As Long: errorNumber = Err.Number
     Dim errorSource As String: errorSource = Err.source
     Dim errorDescription As String: errorDescription = Err.description
@@ -4667,7 +4667,7 @@ Public Function ExecuteSetFiles(ByVal xpath As Variant, _
                                 Optional ByVal requireUnlocker As Boolean = False) As String
     Const METHOD_NAME As String = "ExecuteSetFiles"
     Dim kind As ElementLocatorKind
-    On Error GoTo Failed
+    On Error GoTo failed
     kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, xpath)
 
     ExecuteSetFiles = ExecuteSetFilesCore( _
@@ -4675,7 +4675,7 @@ Public Function ExecuteSetFiles(ByVal xpath As Variant, _
         minStableMs, maxTimeoutMs, contextId, METHOD_NAME)
     Exit Function
 
-Failed:
+failed:
     Dim errorNumber As Long: errorNumber = Err.Number
     Dim errorSource As String: errorSource = Err.source
     Dim errorDescription As String: errorDescription = Err.description
@@ -4764,7 +4764,7 @@ Public Function ExecuteSetFileSelectionViaDialog(ByVal triggerXPath As Variant, 
                                                  Optional ByVal requireUnlocker As Boolean = False) As String
     Const METHOD_NAME As String = "ExecuteSetFileSelectionViaDialog"
     Dim kind As ElementLocatorKind
-    On Error GoTo Failed
+    On Error GoTo failed
     kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, triggerXPath)
 
     ExecuteSetFileSelectionViaDialog = ExecuteSetFileSelectionViaDialogCore( _
@@ -4772,7 +4772,7 @@ Public Function ExecuteSetFileSelectionViaDialog(ByVal triggerXPath As Variant, 
         minStableMs, maxTimeoutMs, contextId, METHOD_NAME)
     Exit Function
 
-Failed:
+failed:
     Dim errorNumber As Long: errorNumber = Err.Number
     Dim errorSource As String: errorSource = Err.source
     Dim errorDescription As String: errorDescription = Err.description
@@ -4800,7 +4800,7 @@ Private Function ExecuteSetFileSelectionViaDialogCore(ByVal triggerLocatorKind A
     Dim captureGeneration As Long
     captureGeneration = m_exclusiveCaptureGeneration
 
-    On Error GoTo Failed
+    On Error GoTo failed
 
     ResetLastSyncState
 
@@ -4941,7 +4941,7 @@ Private Function ExecuteSetFileSelectionViaDialogCore(ByVal triggerLocatorKind A
     If m_debugMode Then Debug.Print "BiDi: Action 'set_file_selection_via_dialog' completed."
     Exit Function
 
-Failed:
+failed:
     Dim primaryErrNum As Long
     Dim primaryErrSrc As String
     Dim primaryErrDesc As String
@@ -4987,12 +4987,12 @@ FileDialogFailureCleanup:
     Err.Raise primaryErrNum, primaryErrSrc, primaryErrDesc
 End Function
 
-Private Function NormalizeFilePaths(ByVal value As Variant) As Variant
+Private Function NormalizeFilePaths(ByVal Value As Variant) As Variant
     Dim source As Variant
-    If IsArray(value) Then
-        source = value
+    If IsArray(Value) Then
+        source = Value
     Else
-        source = Split(Replace(CStr(value), vbCrLf, vbLf), vbLf)
+        source = Split(Replace(CStr(Value), vbCrLf, vbLf), vbLf)
     End If
 
     Dim srcLb As Long
@@ -5002,17 +5002,17 @@ Private Function NormalizeFilePaths(ByVal value As Variant) As Variant
         Exit Function
     End If
 
-    Dim out() As String, count As Long, i As Long
+    Dim out() As String, Count As Long, i As Long
     ReDim out(0 To srcUb - srcLb)
     For i = srcLb To srcUb
-        Dim item As String: item = Trim$(CStr(source(i)))
-        If Len(item) > 0 Then out(count) = item: count = count + 1
+        Dim Item As String: Item = Trim$(CStr(source(i)))
+        If Len(Item) > 0 Then out(Count) = Item: Count = Count + 1
     Next i
 
-    If count = 0 Then
+    If Count = 0 Then
         NormalizeFilePaths = Array()
     Else
-        ReDim Preserve out(0 To count - 1)
+        ReDim Preserve out(0 To Count - 1)
         NormalizeFilePaths = out
     End If
 End Function
@@ -5198,12 +5198,12 @@ Private Function TryDisableFileChooserInterceptionOnSession(ByVal cdpSessionId A
                                                              Optional ByVal logSuccess As Boolean = True) As Boolean
     If Len(cdpSessionId) = 0 Then Exit Function
 
-    On Error GoTo Failed
+    On Error GoTo failed
     SetNativeFileChooserInterceptionOnSession False, cdpSessionId, logSuccess
     TryDisableFileChooserInterceptionOnSession = True
     Exit Function
 
-Failed:
+failed:
     If m_debugMode Then
         Debug.Print "BiDi Warning: failed to disable native file chooser interception. " & _
                     Err.description
@@ -5274,11 +5274,11 @@ Private Sub RecoverResidualFileChooserInterceptionOnConnectBestEffort()
     Dim roots As Collection
     Set roots = GetPathObject(tree, "result.contexts")
     If roots Is Nothing Then GoTo Done
-    If roots.count = 0 Then GoTo Done
+    If roots.Count = 0 Then GoTo Done
 
     Dim contexts As New Collection
     CollectContextIdsForCleanup roots, contexts
-    If contexts.count = 0 Then GoTo Done
+    If contexts.Count = 0 Then GoTo Done
 
     Dim seenSessions As New Dictionary
     Dim i As Long
@@ -5288,7 +5288,7 @@ Private Sub RecoverResidualFileChooserInterceptionOnConnectBestEffort()
     Dim allDisabled As Boolean
     allDisabled = True
 
-    For i = 1 To contexts.count
+    For i = 1 To contexts.Count
         ctx = CStr(contexts(i))
         sessionId = TryGetCdpSessionIdForCleanup(ctx)
 
@@ -5333,7 +5333,7 @@ End Sub
 Private Sub RecoverResidualDownloadBehaviorOnConnectBestEffort()
     ' A fresh wrapper cannot know whether a previous VBA project left browser-global download
     ' behavior behind. Clear once after ConnectTo. Unsupported implementations are harmless.
-    On Error GoTo Failed
+    On Error GoTo failed
 
     Dim params As New Dictionary
     params.Add "downloadBehavior", Null
@@ -5352,7 +5352,7 @@ Private Sub RecoverResidualDownloadBehaviorOnConnectBestEffort()
     Set json = WebJsonConverter.ParseJson(raw)
     If json Is Nothing Then
         failureDetail = "Malformed or empty browser.setDownloadBehavior response during residual cleanup."
-        GoTo Failed
+        GoTo failed
     End If
 
     If json.Exists("error") Then
@@ -5366,7 +5366,7 @@ Private Sub RecoverResidualDownloadBehaviorOnConnectBestEffort()
             GoTo Done
         End If
         failureDetail = "[" & errType & "] " & GetPathString(json, "message")
-        GoTo Failed
+        GoTo failed
     End If
 
     m_downloadBehaviorCleanupRequired = False
@@ -5374,7 +5374,7 @@ Private Sub RecoverResidualDownloadBehaviorOnConnectBestEffort()
     If m_debugMode Then Debug.Print "BiDi: Native download-behavior residual-state cleanup completed on ConnectTo."
     GoTo Done
 
-Failed:
+failed:
     m_downloadBehaviorStateUnknown = True
     If Len(failureDetail) = 0 Then
         If Err.Number <> 0 Then
@@ -5405,10 +5405,10 @@ End Function
 
 
 Private Function TryGetCdpSessionIdForCleanup(ByVal contextId As String) As String
-    On Error GoTo Failed
+    On Error GoTo failed
     TryGetCdpSessionIdForCleanup = GetCdpSessionIdForContext(contextId)
     Exit Function
-Failed:
+failed:
     Err.Clear
     TryGetCdpSessionIdForCleanup = vbNullString
 End Function
@@ -5568,15 +5568,15 @@ Private Sub AppendModifierChord(ByRef actions As Collection, ByVal modifierValue
     modifierDown.Add "value", modifierValue
     actions.Add modifierDown
 
-    Dim keyDown As New Dictionary
-    keyDown.Add "type", "keyDown"
-    keyDown.Add "value", keyValue
-    actions.Add keyDown
+    Dim KeyDown As New Dictionary
+    KeyDown.Add "type", "keyDown"
+    KeyDown.Add "value", keyValue
+    actions.Add KeyDown
 
-    Dim keyUp As New Dictionary
-    keyUp.Add "type", "keyUp"
-    keyUp.Add "value", keyValue
-    actions.Add keyUp
+    Dim KeyUp As New Dictionary
+    KeyUp.Add "type", "keyUp"
+    KeyUp.Add "value", keyValue
+    actions.Add KeyUp
 
     Dim modifierUp As New Dictionary
     modifierUp.Add "type", "keyUp"
@@ -5584,15 +5584,15 @@ Private Sub AppendModifierChord(ByRef actions As Collection, ByVal modifierValue
     actions.Add modifierUp
 End Sub
 
-Private Sub AppendKeyStroke(ByRef actions As Collection, ByVal value As String)
+Private Sub AppendKeyStroke(ByRef actions As Collection, ByVal Value As String)
     Dim dn As New Dictionary
     dn.Add "type", "keyDown"
-    dn.Add "value", value
+    dn.Add "value", Value
     actions.Add dn
 
     Dim up As New Dictionary
     up.Add "type", "keyUp"
-    up.Add "value", value
+    up.Add "value", Value
     actions.Add up
 End Sub
 
@@ -5600,7 +5600,7 @@ End Sub
 ' real user activation can disable the node-addressed synthetic fallback.
 Private Function PerformTrustedClick(ByVal contextId As String, _
                                      ByVal args As Collection, _
-                                     ByVal TIMEOUT As Long, _
+                                     ByVal timeout As Long, _
                                      Optional ByVal allowSyntheticFallback As Boolean = True) As String
 
     RaiseIfRealmRoutedForInput contextId, "UseTrustedClick=True (input.performActions)", "PerformTrustedClick"
@@ -5619,7 +5619,7 @@ Private Function PerformTrustedClick(ByVal contextId As String, _
     ' click on such a node is silently ignored by pages that need real pointer input.
     If Not onTarget Then
         If IsZeroBoxMiss(missReason) Then
-            onTarget = WaitTrustedTargetLayout(contextId, args, TIMEOUT, missReason)
+            onTarget = WaitTrustedTargetLayout(contextId, args, timeout, missReason)
         End If
     End If
 
@@ -5644,7 +5644,7 @@ Private Function PerformTrustedClick(ByVal contextId As String, _
         res = ExecuteBiDiCommand("input.performActions", params, _
                                  allowAmbiguousRetry:=False, _
                                  allowContextRetarget:=(contextId = m_mainContextId), _
-                                 commandTimeoutMs:=ResolveTransportTimeout(TIMEOUT))
+                                 commandTimeoutMs:=ResolveTransportTimeout(timeout))
         tcErrNum = Err.Number: tcErrDesc = Err.description: tcErrSrc = Err.source
         trustedOk = (tcErrNum = 0)
         On Error GoTo 0
@@ -5671,7 +5671,7 @@ Private Function PerformTrustedClick(ByVal contextId As String, _
         If m_debugMode Then Debug.Print "BiDi: not on-target; node click fallback."
     End If
 
-    PerformTrustedClick = CallScript(GetActionJs("click"), args, contextId, True, , TIMEOUT, _
+    PerformTrustedClick = CallScript(GetActionJs("click"), args, contextId, True, , timeout, _
                                      allowAmbiguousRetry:=False)
 End Function
 
@@ -5714,10 +5714,10 @@ End Function
 ' errors (stale node, transport) propagate exactly as on the first test.
 Private Function WaitTrustedTargetLayout(ByVal contextId As String, _
                                          ByVal args As Collection, _
-                                         ByVal TIMEOUT As Long, _
+                                         ByVal timeout As Long, _
                                          ByRef missReason As String) As Boolean
     ' TIMEOUT is the action's maxTimeoutMs (default 10000), so callers can extend the wait.
-    Dim budgetMs As Long: budgetMs = TIMEOUT
+    Dim budgetMs As Long: budgetMs = timeout
     If budgetMs <= 0 Then budgetMs = TRUSTED_ZERO_BOX_WAIT_MS
 
     Dim startTick As Currency: startTick = socket_.NowTicks()
@@ -5863,7 +5863,7 @@ Public Function ExecuteSelectValue(ByVal xpath As Variant, _
                                    Optional ByVal requireUnlocker As Boolean = False) As String
     Const METHOD_NAME As String = "ExecuteSelectValue"
     Dim kind As ElementLocatorKind
-    On Error GoTo Failed
+    On Error GoTo failed
     kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, xpath)
 
     ExecuteSelectValue = ExecuteSelectValueCore( _
@@ -5871,7 +5871,7 @@ Public Function ExecuteSelectValue(ByVal xpath As Variant, _
         waitNetworkIdle, maxTimeoutMs, contextId, METHOD_NAME)
     Exit Function
 
-Failed:
+failed:
     Dim errorNumber As Long: errorNumber = Err.Number
     Dim errorSource As String: errorSource = Err.source
     Dim errorDescription As String: errorDescription = Err.description
@@ -6179,9 +6179,9 @@ Private Function GetFindElementSharedIdByXPath(ByVal xpath As String, _
                                  pendingTransient, lastLoggedTransient) Then
             Set nodes = GetPathObject(json, "result.nodes")
             If Not nodes Is Nothing Then
-                If nodes.count > 0 Then
+                If nodes.Count > 0 Then
                     Dim pickIndex As Long: pickIndex = 1
-                    If preferVisible And nodes.count > 1 Then
+                    If preferVisible And nodes.Count > 1 Then
                         pickIndex = PickFirstVisibleNodeIndex(nodes, targetCtx, xpath)
                     End If
                     If nodes(pickIndex).Exists("sharedId") Then
@@ -6213,7 +6213,7 @@ Private Function PickFirstVisibleNodeIndex(ByVal nodes As Collection, _
     Dim map() As Long: ReDim map(1 To MAX_CANDIDATES)
     Dim args As New Collection
     Dim n As Long, i As Long
-    For i = 1 To nodes.count
+    For i = 1 To nodes.Count
         If n >= MAX_CANDIDATES Then Exit For
         If nodes(i).Exists("sharedId") Then
             n = n + 1
@@ -6247,7 +6247,7 @@ Private Function PickFirstVisibleNodeIndex(ByVal nodes As Collection, _
 
     PickFirstVisibleNodeIndex = map(k)
     If map(k) <> 1 Then
-        LogSignalLine "[LOCATE-PREFER-VISIBLE] matched=" & nodes.count & " | checked=" & n & _
+        LogSignalLine "[LOCATE-PREFER-VISIBLE] matched=" & nodes.Count & " | checked=" & n & _
                       " | chose=" & map(k) & " | xpath=" & xpath
     End If
 End Function
@@ -6356,7 +6356,7 @@ Private Function ExecuteElementActionCore(ByVal locatorKind As ElementLocatorKin
                                           ByVal locator As Variant, _
                                           ByVal actionType As BiDiElementAction, _
                                           ByVal hasValue As Boolean, _
-                                          ByVal value As Variant, _
+                                          ByVal Value As Variant, _
                                           ByVal searchTimeoutMs As Long, _
                                           ByVal hasWaitNetworkIdle As Boolean, _
                                           ByVal waitNetworkIdleValue As Boolean, _
@@ -6382,9 +6382,9 @@ Private Function ExecuteElementActionCore(ByVal locatorKind As ElementLocatorKin
     End If
 
     If actionType = ElementActionGetAttribute Then
-        ValidateDomMemberName CStr(value), "attributeName", callerName
+        ValidateDomMemberName CStr(Value), "attributeName", callerName
     ElseIf actionType = ElementActionGetProperty Then
-        ValidateDomMemberName CStr(value), "propertyName", callerName
+        ValidateDomMemberName CStr(Value), "propertyName", callerName
     End If
 
     Dim shouldWaitNetworkIdle As Boolean
@@ -6417,7 +6417,7 @@ Private Function ExecuteElementActionCore(ByVal locatorKind As ElementLocatorKin
 
     Dim args As Collection
     If requiresValue Then
-        Set args = NewElementArgs(sid, CStr(value))
+        Set args = NewElementArgs(sid, CStr(Value))
     Else
         Set args = NewElementArgs(sid)
     End If
@@ -6528,16 +6528,16 @@ End Sub
 Private Function NormalizeShadowDownloadTriggers(ByVal triggers As Variant, _
                                                  ByVal methodName As String) As Collection
     Dim result As New Collection
-    Dim item As Variant
+    Dim Item As Variant
     Dim i As Long
 
     On Error GoTo InvalidInput
 
     If IsObject(triggers) Then
         If TypeName(triggers) <> "Collection" Then GoTo InvalidInput
-        For Each item In triggers
-            AddShadowDownloadTrigger result, item
-        Next item
+        For Each Item In triggers
+            AddShadowDownloadTrigger result, Item
+        Next Item
     ElseIf IsArray(triggers) Then
         For i = LBound(triggers) To UBound(triggers)
             AddShadowDownloadTrigger result, triggers(i)
@@ -6546,7 +6546,7 @@ Private Function NormalizeShadowDownloadTriggers(ByVal triggers As Variant, _
         AddShadowDownloadTrigger result, triggers
     End If
 
-    If result.count = 0 Then GoTo InvalidInput
+    If result.Count = 0 Then GoTo InvalidInput
     Set NormalizeShadowDownloadTriggers = result
     Exit Function
 
@@ -6558,26 +6558,26 @@ InvalidInput:
 End Function
 
 ' Raises on invalid input; the caller maps every error to one message.
-Private Sub AddShadowDownloadTrigger(ByVal result As Collection, ByVal item As Variant)
+Private Sub AddShadowDownloadTrigger(ByVal result As Collection, ByVal Item As Variant)
     Dim s As String
 
-    If IsObject(item) Or IsNull(item) Or IsEmpty(item) Then Err.Raise ERR_ACTION_FAILED
+    If IsObject(Item) Or IsNull(Item) Or IsEmpty(Item) Then Err.Raise ERR_ACTION_FAILED
 
-    If IsArray(item) Then
+    If IsArray(Item) Then
         Dim chain() As Variant
         Dim lb As Long, ub As Long, i As Long
-        lb = LBound(item): ub = UBound(item)
+        lb = LBound(Item): ub = UBound(Item)
         If ub < lb Then Err.Raise ERR_ACTION_FAILED
         ReDim chain(0 To ub - lb)
         For i = lb To ub
-            If IsObject(item(i)) Or IsNull(item(i)) Or IsArray(item(i)) Then Err.Raise ERR_ACTION_FAILED
-            s = Trim$(CStr(item(i)))
+            If IsObject(Item(i)) Or IsNull(Item(i)) Or IsArray(Item(i)) Then Err.Raise ERR_ACTION_FAILED
+            s = Trim$(CStr(Item(i)))
             If Len(s) = 0 Then Err.Raise ERR_ACTION_FAILED
             chain(i - lb) = s
         Next i
         result.Add chain
     Else
-        s = Trim$(CStr(item))
+        s = Trim$(CStr(Item))
         If Len(s) = 0 Then Err.Raise ERR_ACTION_FAILED
         result.Add s
     End If
@@ -6587,7 +6587,7 @@ End Sub
 ' Executes a basic element action against an XPath locator.
 Public Function ExecuteElementAction(ByVal xpath As Variant, _
                                      ByVal actionType As BiDiElementAction, _
-                                     Optional ByVal value As Variant, _
+                                     Optional ByVal Value As Variant, _
                                      Optional ByVal searchTimeoutMs As Long = 10000, _
                                      Optional ByVal waitNetworkIdle As Variant, _
                                      Optional ByVal minStableMs As Long = DEFAULT_IDLE_STABLE_MS, _
@@ -6598,13 +6598,13 @@ Public Function ExecuteElementAction(ByVal xpath As Variant, _
                                      Optional ByVal requireUnlocker As Boolean = False) As Variant
     Const METHOD_NAME As String = "ExecuteElementAction"
     Dim kind As ElementLocatorKind
-    On Error GoTo Failed
+    On Error GoTo failed
     kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, xpath)
 
     Dim hasValue As Boolean
     Dim actionValue As Variant
-    hasValue = Not IsMissing(value)
-    If hasValue Then actionValue = value
+    hasValue = Not IsMissing(Value)
+    If hasValue Then actionValue = Value
 
     Dim hasWaitOverride As Boolean
     Dim waitValue As Boolean
@@ -6629,7 +6629,7 @@ Public Function ExecuteElementAction(ByVal xpath As Variant, _
     End If
     Exit Function
 
-Failed:
+failed:
     Dim errorNumber As Long: errorNumber = Err.Number
     Dim errorSource As String: errorSource = Err.source
     Dim errorDescription As String: errorDescription = Err.description
@@ -6708,7 +6708,7 @@ Private Function BuildShadowXPathArg(ByVal xpaths As Variant, _
                   "Shadow XPath locator must be a String or an array of Strings."
     End If
 
-    If values.count = 0 Then
+    If values.Count = 0 Then
         Err.Raise ERR_ACTION_FAILED, "BiDi:" & callerName, _
                   "Shadow XPath path must contain at least one XPath."
     End If
@@ -6826,7 +6826,7 @@ Private Function ReadShadowVisiblePick(ByVal json As Object, ByVal locatorSummar
     Dim items As Object
     Set items = GetPathObject(json, "result.result.value")
     If items Is Nothing Then Err.Raise ERR_BIDI_PROTOCOL, src, "Shadow resolver returned an empty pick."
-    If items.count <> 4 Then Err.Raise ERR_BIDI_PROTOCOL, src, "Shadow resolver pick has an unexpected length."
+    If items.Count <> 4 Then Err.Raise ERR_BIDI_PROTOCOL, src, "Shadow resolver pick has an unexpected length."
 
     Dim nodeItem As Object: Set nodeItem = items(1)
     If LCase$(CStr(nodeItem("type"))) <> "node" Or Not nodeItem.Exists("sharedId") Then
@@ -7315,7 +7315,7 @@ Private Function UpdateContextAndRealmRecursive(ByVal node As Variant, _
 
     If TypeName(node) = "Collection" Then
         Dim i As Long
-        For i = 1 To node.count
+        For i = 1 To node.Count
             If Not UpdateContextAndRealmRecursive(node(i), newCtx, newRealm, currentDepth + 1) Then
                 Exit Function
             End If
@@ -7396,7 +7396,7 @@ Private Function ReleaseTrackedSubscriptionsBeforeClearBestEffort( _
 
     If m_activeSubscriptions Is Nothing Then Set m_activeSubscriptions = New Dictionary
     EnsureRetiredSubscriptionRegistry
-    If m_activeSubscriptions.count = 0 And m_retiredSubscriptionIds.count = 0 Then Exit Function
+    If m_activeSubscriptions.Count = 0 And m_retiredSubscriptionIds.Count = 0 Then Exit Function
 
     ' Once IDs have been issued, a disconnected socket cannot prove that the BiDi session
     ' forgot them. Report "not confirmed" so the caller can retain deferred cleanup ownership.
@@ -7409,7 +7409,7 @@ Private Function ReleaseTrackedSubscriptionsBeforeClearBestEffort( _
         Exit Function
     End If
 
-    On Error GoTo Failed
+    On Error GoTo failed
 
     ' Multiple event/context registry keys may share one subscription ID because one
     ' session.subscribe call can register several events at once. Unsubscribe unique IDs only.
@@ -7431,12 +7431,12 @@ Private Function ReleaseTrackedSubscriptionsBeforeClearBestEffort( _
         End If
     Next key
 
-    If uniqueIds.count = 0 Then Exit Function
+    If uniqueIds.Count = 0 Then Exit Function
 
     Dim ids() As String
     Dim i As Long
     Dim idValue As Variant
-    ReDim ids(0 To uniqueIds.count - 1)
+    ReDim ids(0 To uniqueIds.Count - 1)
 
     i = 0
     For Each idValue In uniqueIds.keys
@@ -7460,7 +7460,7 @@ Private Function ReleaseTrackedSubscriptionsBeforeClearBestEffort( _
     Call ValidateProtocolResponse(raw, "session.unsubscribe")
     Exit Function
 
-Failed:
+failed:
     Dim cleanupErrNum As Long
     Dim cleanupErrDesc As String
     cleanupErrNum = Err.Number
@@ -7514,31 +7514,31 @@ End Sub
 Private Function GetBiDiSessionIdentity(ByVal webSocketUrl As String) As String
     ' Ports and localhost address-family spelling may vary while the WebDriver session path is
     ' stable. Prefer the /session/... suffix so reconnect cleanup is tied to the actual session.
-    Dim value As String
-    value = Trim$(webSocketUrl)
+    Dim Value As String
+    Value = Trim$(webSocketUrl)
 
     Dim p As Long
-    p = InStr(1, value, "/session/", vbTextCompare)
-    If p > 0 Then value = Mid$(value, p)
+    p = InStr(1, Value, "/session/", vbTextCompare)
+    If p > 0 Then Value = Mid$(Value, p)
 
     Dim cut As Long
-    cut = InStr(1, value, "?", vbBinaryCompare)
-    If cut > 0 Then value = Left$(value, cut - 1)
-    cut = InStr(1, value, "#", vbBinaryCompare)
-    If cut > 0 Then value = Left$(value, cut - 1)
+    cut = InStr(1, Value, "?", vbBinaryCompare)
+    If cut > 0 Then Value = Left$(Value, cut - 1)
+    cut = InStr(1, Value, "#", vbBinaryCompare)
+    If cut > 0 Then Value = Left$(Value, cut - 1)
 
-    GetBiDiSessionIdentity = value
+    GetBiDiSessionIdentity = Value
 End Function
 
 Private Sub CaptureTrackedSubscriptionsForDeferredCleanup()
     If m_activeSubscriptions Is Nothing Then Set m_activeSubscriptions = New Dictionary
     EnsureRetiredSubscriptionRegistry
-    If m_activeSubscriptions.count = 0 And m_retiredSubscriptionIds.count = 0 Then Exit Sub
+    If m_activeSubscriptions.Count = 0 And m_retiredSubscriptionIds.Count = 0 Then Exit Sub
     If Len(m_currentSessionIdentity) = 0 Then Exit Sub
 
     EnsurePendingSubscriptionCleanupRegistry
 
-    If m_pendingSubscriptionCleanupIds.count > 0 Then
+    If m_pendingSubscriptionCleanupIds.Count > 0 Then
         If StrComp(m_pendingSubscriptionCleanupSessionIdentity, _
                    m_currentSessionIdentity, vbBinaryCompare) <> 0 Then
             If m_debugMode Then
@@ -7574,7 +7574,7 @@ Private Function TryReleaseDeferredSubscriptionId(ByVal subscriptionId As String
                                                    ByVal commandTimeoutMs As Long, _
                                                    ByRef failureDescription As String) As Boolean
     failureDescription = vbNullString
-    On Error GoTo Failed
+    On Error GoTo failed
 
     Dim ids(0 To 0) As String
     ids(0) = subscriptionId
@@ -7613,14 +7613,14 @@ Private Function TryReleaseDeferredSubscriptionId(ByVal subscriptionId As String
     TryReleaseDeferredSubscriptionId = True
     Exit Function
 
-Failed:
+failed:
     failureDescription = "Err " & CStr(Err.Number) & ": " & Err.description
     Err.Clear
 End Function
 
 Private Sub RecoverPendingSubscriptionCleanupOnConnect(ByVal requestedSessionIdentity As String)
     EnsurePendingSubscriptionCleanupRegistry
-    If m_pendingSubscriptionCleanupIds.count = 0 Then Exit Sub
+    If m_pendingSubscriptionCleanupIds.Count = 0 Then Exit Sub
 
     If StrComp(m_pendingSubscriptionCleanupSessionIdentity, _
                requestedSessionIdentity, vbBinaryCompare) <> 0 Then
@@ -7954,12 +7954,12 @@ Public Function UpdateMainContextId(Optional ByVal forceRefresh As Boolean = Fal
 
     If m_mainContextState = MainContextLost Then RaiseMainContextLost
 
-    If contexts.count = 0 Then
+    If contexts.Count = 0 Then
         Err.Raise ERR_ACTION_FAILED, "BiDi:UpdateMainContextId", _
                   "No top-level browsing context is available."
     End If
 
-    If contexts.count <> 1 Then
+    If contexts.Count <> 1 Then
         Err.Raise ERR_ACTION_FAILED, "BiDi:UpdateMainContextId", _
                   "Multiple top-level browsing contexts exist. Call SetMainContextId explicitly."
     End If
@@ -8299,7 +8299,7 @@ Private Function GetScriptRealmId(Optional ByVal contextId As String = "", _
     Dim foundRealmId As String: foundRealmId = ""
     
     If Not realms Is Nothing Then
-        If realms.count > 0 Then
+        If realms.Count > 0 Then
             Dim r As Dictionary
             For Each r In realms
                 If r.Exists("type") Then
@@ -8740,7 +8740,7 @@ Private Function TryAddAutoClickerPreload(ByVal registrationKey As String, _
     failureSource = vbNullString
     failureDescription = vbNullString
 
-    On Error GoTo Failed
+    On Error GoTo failed
 
     Dim params As New Dictionary
     params.Add "functionDeclaration", _
@@ -8761,7 +8761,7 @@ Private Function TryAddAutoClickerPreload(ByVal registrationKey As String, _
     TryAddAutoClickerPreload = True
     Exit Function
 
-Failed:
+failed:
     failureNumber = Err.Number
     failureSource = Err.source
     failureDescription = Err.description
@@ -8846,7 +8846,7 @@ Private Function TryRemovePreloadScript(ByVal scriptId As String, _
     failureSource = vbNullString
     failureDescription = vbNullString
 
-    On Error GoTo Failed
+    On Error GoTo failed
 
     Dim params As New Dictionary
     params.Add "script", scriptId
@@ -8879,7 +8879,7 @@ Private Function TryRemovePreloadScript(ByVal scriptId As String, _
     TryRemovePreloadScript = True
     Exit Function
 
-Failed:
+failed:
     failureNumber = Err.Number
     failureSource = Err.source
     failureDescription = Err.description
@@ -8976,7 +8976,7 @@ End Sub
 
 Private Function HasExplicitBodyCapturePatterns() As Boolean
     If m_bodyCapturePatterns Is Nothing Then Exit Function
-    HasExplicitBodyCapturePatterns = (m_bodyCapturePatterns.count > 0)
+    HasExplicitBodyCapturePatterns = (m_bodyCapturePatterns.Count > 0)
 End Function
 
 Private Function BodyCapturePatternsSummary() As String
@@ -9308,21 +9308,21 @@ Private Sub BumpBodySkipSummaryCore(ByRef summary As Dictionary, _
     Dim summaryKey As String
     summaryKey = LCase$(reason) & "|" & UCase$(method) & "|" & LCase$(normalizedKey) & "|" & LCase$(mime)
 
-    Dim item As Dictionary
+    Dim Item As Dictionary
     If summary.Exists(summaryKey) Then
-        Set item = summary(summaryKey)
-        item("count") = CLng(item("count")) + 1
+        Set Item = summary(summaryKey)
+        Item("count") = CLng(Item("count")) + 1
         Exit Sub
     End If
 
-    Set item = New Dictionary
-    item.Add "reason", reason
-    item.Add "method", method
-    item.Add "key", normalizedKey
-    item.Add "mime", mime
-    item.Add "firstId", requestId
-    item.Add "count", 1
-    summary.Add summaryKey, item
+    Set Item = New Dictionary
+    Item.Add "reason", reason
+    Item.Add "method", method
+    Item.Add "key", normalizedKey
+    Item.Add "mime", mime
+    Item.Add "firstId", requestId
+    Item.Add "count", 1
+    summary.Add summaryKey, Item
 End Sub
 
 Private Sub BumpBodySkipSummary(ByVal reason As String, _
@@ -9404,7 +9404,7 @@ Private Sub ConsiderResponseBodyCandidate(ByVal params As Object, _
         Exit Sub
     End If
 
-    If m_bodyCandidates.count >= MAX_BODY_CANDIDATE_INDEX Then
+    If m_bodyCandidates.Count >= MAX_BODY_CANDIDATE_INDEX Then
         BumpBodySkipSummary "index-cap", method, normalizedKey, mime, requestId
         Exit Sub
     End If
@@ -9506,7 +9506,7 @@ Private Sub ConsiderRequestBodyCandidate(ByVal params As Object, _
         Exit Sub
     End If
 
-    If m_requestBodyCandidates.count >= MAX_BODY_CANDIDATE_INDEX Then
+    If m_requestBodyCandidates.Count >= MAX_BODY_CANDIDATE_INDEX Then
         BumpRequestBodySkipSummary "index-cap", method, normalizedKey, contentType, requestId
         Exit Sub
     End If
@@ -9532,9 +9532,9 @@ Private Sub ConsiderRequestBodyCandidate(ByVal params As Object, _
     End If
 End Sub
 
-Private Function CompactBodyDiagnostic(ByVal value As String) As String
+Private Function CompactBodyDiagnostic(ByVal Value As String) As String
     Dim s As String
-    s = Replace(value, vbCr, " ")
+    s = Replace(Value, vbCr, " ")
     s = Replace(s, vbLf, " ")
     Do While InStr(s, "  ") > 0
         s = Replace(s, "  ", " ")
@@ -9640,12 +9640,12 @@ Private Function TryGetCapturedRequestBody(ByVal candidate As Dictionary, _
 End Function
 
 
-Private Function AiJsonFirstNonWhitespacePos(ByVal value As String) As Long
+Private Function AiJsonFirstNonWhitespacePos(ByVal Value As String) As Long
     Dim i As Long
     Dim ch As String
 
-    For i = 1 To Len(value)
-        ch = Mid$(value, i, 1)
+    For i = 1 To Len(Value)
+        ch = Mid$(Value, i, 1)
         If ch <> " " And ch <> vbTab And ch <> vbCr And ch <> vbLf Then
             AiJsonFirstNonWhitespacePos = i
             Exit Function
@@ -9653,48 +9653,48 @@ Private Function AiJsonFirstNonWhitespacePos(ByVal value As String) As Long
     Next i
 End Function
 
-Private Sub AiJsonSkipWhitespace(ByVal value As String, ByRef pos As Long)
+Private Sub AiJsonSkipWhitespace(ByVal Value As String, ByRef pos As Long)
     Dim ch As String
 
-    Do While pos <= Len(value)
-        ch = Mid$(value, pos, 1)
+    Do While pos <= Len(Value)
+        ch = Mid$(Value, pos, 1)
         If ch <> " " And ch <> vbTab And ch <> vbCr And ch <> vbLf Then Exit Do
         pos = pos + 1
     Loop
 End Sub
 
-Private Function AiJsonLooksLikeContainer(ByVal value As String) As Boolean
+Private Function AiJsonLooksLikeContainer(ByVal Value As String) As Boolean
     Dim pos As Long
-    pos = AiJsonFirstNonWhitespacePos(value)
+    pos = AiJsonFirstNonWhitespacePos(Value)
     If pos = 0 Then Exit Function
 
     Dim ch As String
-    ch = Mid$(value, pos, 1)
+    ch = Mid$(Value, pos, 1)
     AiJsonLooksLikeContainer = (ch = "{" Or ch = "[")
 End Function
 
-Private Function TryParseAiJsonContainer(ByVal value As String, _
+Private Function TryParseAiJsonContainer(ByVal Value As String, _
                                          ByRef parsed As Object) As Boolean
     Set parsed = Nothing
-    If Not AiJsonLooksLikeContainer(value) Then Exit Function
+    If Not AiJsonLooksLikeContainer(Value) Then Exit Function
 
     On Error Resume Next
-    Set parsed = WebJsonConverter.ParseJson(value)
+    Set parsed = WebJsonConverter.ParseJson(Value)
     On Error GoTo 0
 
     TryParseAiJsonContainer = Not parsed Is Nothing
 End Function
 
-Private Function TryExtractAiJsonValue(ByVal value As String, _
+Private Function TryExtractAiJsonValue(ByVal Value As String, _
                                        ByVal startPos As Long, _
                                        ByRef jsonText As String, _
                                        ByRef nextPos As Long) As Boolean
     jsonText = vbNullString
     nextPos = startPos
-    If startPos < 1 Or startPos > Len(value) Then Exit Function
+    If startPos < 1 Or startPos > Len(Value) Then Exit Function
 
     Dim firstCh As String
-    firstCh = Mid$(value, startPos, 1)
+    firstCh = Mid$(Value, startPos, 1)
     If firstCh <> "{" And firstCh <> "[" Then Exit Function
 
     Dim depth As Long
@@ -9703,8 +9703,8 @@ Private Function TryExtractAiJsonValue(ByVal value As String, _
     Dim i As Long
     Dim ch As String
 
-    For i = startPos To Len(value)
-        ch = Mid$(value, i, 1)
+    For i = startPos To Len(Value)
+        ch = Mid$(Value, i, 1)
 
         If inString Then
             If escaped Then
@@ -9723,7 +9723,7 @@ Private Function TryExtractAiJsonValue(ByVal value As String, _
                 Case "}", "]"
                     depth = depth - 1
                     If depth = 0 Then
-                        jsonText = Mid$(value, startPos, i - startPos + 1)
+                        jsonText = Mid$(Value, startPos, i - startPos + 1)
                         nextPos = i + 1
                         TryExtractAiJsonValue = True
                         Exit Function
@@ -9735,35 +9735,35 @@ Private Function TryExtractAiJsonValue(ByVal value As String, _
     Next i
 End Function
 
-Private Function TrySkipAiJsonLengthLine(ByVal value As String, _
+Private Function TrySkipAiJsonLengthLine(ByVal Value As String, _
                                          ByRef pos As Long) As Boolean
     Dim scanPos As Long
     scanPos = pos
 
     Dim digitCount As Long
     Dim ch As String
-    Do While scanPos <= Len(value)
-        ch = Mid$(value, scanPos, 1)
+    Do While scanPos <= Len(Value)
+        ch = Mid$(Value, scanPos, 1)
         If ch < "0" Or ch > "9" Then Exit Do
         digitCount = digitCount + 1
         scanPos = scanPos + 1
     Loop
     If digitCount = 0 Then Exit Function
 
-    Do While scanPos <= Len(value)
-        ch = Mid$(value, scanPos, 1)
+    Do While scanPos <= Len(Value)
+        ch = Mid$(Value, scanPos, 1)
         If ch <> " " And ch <> vbTab Then Exit Do
         scanPos = scanPos + 1
     Loop
 
-    If scanPos > Len(value) Then Exit Function
-    ch = Mid$(value, scanPos, 1)
+    If scanPos > Len(Value) Then Exit Function
+    ch = Mid$(Value, scanPos, 1)
     If ch <> vbCr And ch <> vbLf Then Exit Function
 
     If ch = vbCr Then
         scanPos = scanPos + 1
-        If scanPos <= Len(value) Then
-            If Mid$(value, scanPos, 1) = vbLf Then scanPos = scanPos + 1
+        If scanPos <= Len(Value) Then
+            If Mid$(Value, scanPos, 1) = vbLf Then scanPos = scanPos + 1
         End If
     Else
         scanPos = scanPos + 1
@@ -9823,12 +9823,12 @@ Private Function TryParseAiJsonFrameEnvelope(ByVal bodyText As String, _
         pos = nextPos
     Loop
 
-    If frames.count = 0 Then Exit Function
-    If Not hadXssiPrefix And Not hadLengthPrefix And frames.count = 1 Then Exit Function
+    If frames.Count = 0 Then Exit Function
+    If Not hadXssiPrefix And Not hadLengthPrefix And frames.Count = 1 Then Exit Function
 
     Dim envelope As New Dictionary
     envelope.Add "__ai_envelope__", "json-frames"
-    envelope.Add "frameCount", frames.count
+    envelope.Add "frameCount", frames.Count
 
     Dim framesValue As Variant
     Set framesValue = frames
@@ -9838,11 +9838,11 @@ Private Function TryParseAiJsonFrameEnvelope(ByVal bodyText As String, _
     TryParseAiJsonFrameEnvelope = True
 End Function
 
-Private Function TryParseEmbeddedAiJson(ByVal value As String, _
+Private Function TryParseEmbeddedAiJson(ByVal Value As String, _
                                         ByRef parsed As Object) As Boolean
     Set parsed = Nothing
-    If Len(value) < 2 Then Exit Function
-    TryParseEmbeddedAiJson = TryParseAiJsonContainer(value, parsed)
+    If Len(Value) < 2 Then Exit Function
+    TryParseEmbeddedAiJson = TryParseAiJsonContainer(Value, parsed)
 End Function
 
 Private Function BuildAiNormalizedJsonObject(ByVal node As Object, _
@@ -9905,7 +9905,7 @@ Private Function BuildAiNormalizedJsonObject(ByVal node As Object, _
     If nodeType = "Collection" Then
         Dim normList As New Collection
         Dim i As Long
-        For i = 1 To node.count
+        For i = 1 To node.Count
             Dim listValue As Variant
             Assign listValue, node(i)
 
@@ -10057,7 +10057,7 @@ Private Function BuildAiCompactedJsonObject(ByVal node As Object, _
     If nodeType = "Collection" Then
         Dim compactList As New Collection
         Dim keepCount As Long
-        keepCount = node.count
+        keepCount = node.Count
         If keepCount > maxArrayItems Then keepCount = maxArrayItems
 
         Dim i As Long
@@ -10102,9 +10102,9 @@ Private Function BuildAiCompactedJsonObject(ByVal node As Object, _
             End If
         Next i
 
-        If node.count > keepCount Then
+        If node.Count > keepCount Then
             Dim arrayMarker As New Dictionary
-            arrayMarker.Add "__ai_omitted_items", node.count - keepCount
+            arrayMarker.Add "__ai_omitted_items", node.Count - keepCount
             compactList.Add arrayMarker
             changed = True
         End If
@@ -10293,12 +10293,12 @@ Private Sub AppendBodyStoreStats(ByVal output As Collection)
     Dim skipOther As Long
     Dim disabled As Long
     Dim inBody As Boolean
-    Dim item As Variant
+    Dim Item As Variant
     Dim lineText As String
     Dim skipCount As Long
 
-    For Each item In output
-        lineText = CStr(item)
+    For Each Item In output
+        lineText = CStr(Item)
 
         If inBody Then
             If StrComp(lineText, "[/BODY]", vbBinaryCompare) = 0 Then inBody = False
@@ -10347,7 +10347,7 @@ Private Sub AppendBodyStoreStats(ByVal output As Collection)
         ElseIf InStr(1, lineText, "[BODY-DISABLED]", vbBinaryCompare) = 1 Then
             disabled = disabled + 1
         End If
-    Next item
+    Next Item
 
     output.Add "[BODY-STATS] captured=" & CStr(captured) & _
                " | response=" & CStr(responseCaptured) & _
@@ -10419,18 +10419,18 @@ Private Function SelectBodyCandidates(ByVal candidates As Collection, ByVal isRe
     Dim picked As New Collection
     Set SelectBodyCandidates = picked
     If candidates Is Nothing Then Exit Function
-    Dim n As Long: n = candidates.count
+    Dim n As Long: n = candidates.Count
     If n = 0 Then Exit Function
 
     Dim items() As Dictionary, tiers() As Long, chosen() As Boolean
     ReDim items(1 To n): ReDim tiers(1 To n): ReDim chosen(1 To n)
-    Dim i As Long, item As Variant, tierName As String
-    For Each item In candidates
+    Dim i As Long, Item As Variant, tierName As String
+    For Each Item In candidates
         i = i + 1
-        Set items(i) = item
+        Set items(i) = Item
         tiers(i) = BodyCandidateTier(items(i), tierName)
-        items(i).item("priority") = tierName
-    Next item
+        items(i).Item("priority") = tierName
+    Next Item
 
     Dim t As Long, taken As Long
     For t = 0 To 3
@@ -10994,8 +10994,8 @@ End Sub
 
 Public Sub StopAndSaveDiscoveryLog(Optional ByVal filePath As String = ".\discovery_log.txt")
     ' Keep stream references visible to the failure-cleanup path.
-    Dim stm As ADODB.stream
-    Dim outStm As ADODB.stream
+    Dim stm As ADODB.Stream
+    Dim outStm As ADODB.Stream
 
     Dim stopErrNumber As Long
     Dim stopErrSource As String
@@ -11083,10 +11083,10 @@ Public Sub StopAndSaveDiscoveryLog(Optional ByVal filePath As String = ".\discov
     ' This matters for guard tests where an oversized request can be classified before
     ' any ordinary timeline line survives into the recorder collection.
     Dim shouldWriteDiscoveryOutput As Boolean
-    shouldWriteDiscoveryOutput = (m_recorderLogs.count > 0)
+    shouldWriteDiscoveryOutput = (m_recorderLogs.Count > 0)
     If Not shouldWriteDiscoveryOutput Then
         If Not bodyStoreOutput Is Nothing Then
-            shouldWriteDiscoveryOutput = (bodyStoreOutput.count > 0)
+            shouldWriteDiscoveryOutput = (bodyStoreOutput.Count > 0)
         End If
     End If
 
@@ -11096,7 +11096,7 @@ Public Sub StopAndSaveDiscoveryLog(Optional ByVal filePath As String = ".\discov
         filePath = WebShared.getFullLocalPath(filePath, targetExists:=False)
 
         ' ADODB.Stream is used to write UTF-8 without a BOM.
-        Set stm = New ADODB.stream
+        Set stm = New ADODB.Stream
         stm.Type = 2                      ' adTypeText
         stm.Charset = "utf-8"
         stm.Open
@@ -11360,7 +11360,7 @@ Public Sub StopAndSaveDiscoveryLog(Optional ByVal filePath As String = ".\discov
         Next logItem
 
         If (m_bodyCaptureRequested Or m_requestBodyCaptureRequested) And Not bodyStoreOutput Is Nothing Then
-            If bodyStoreOutput.count > 0 Then
+            If bodyStoreOutput.Count > 0 Then
                 stm.writeText vbCrLf
                 Dim bodyItem As Variant
                 For Each bodyItem In bodyStoreOutput
@@ -11376,7 +11376,7 @@ Public Sub StopAndSaveDiscoveryLog(Optional ByVal filePath As String = ".\discov
         utf8Bytes = stm.Read
         stm.Close
 
-        Set outStm = New ADODB.stream
+        Set outStm = New ADODB.Stream
         outStm.Type = 1                   ' adTypeBinary
         outStm.Open
         outStm.Write utf8Bytes
@@ -11613,7 +11613,7 @@ Public Sub RecordEventsForSeconds(ByVal seconds As Long)
         End If
     End If
 
-CleanUp:
+cleanup:
     ' Capture the tail while the manual-pump guard is still active, then release it even on an
     ' error. These calls are best-effort and must not replace the original recorder error.
     On Error Resume Next
@@ -11632,7 +11632,7 @@ ErrorHandler:
     ' Use Resume before Cleanup to deactivate VBA's active error handler; otherwise an error
     ' inside Cleanup can terminate the call stack instead of being handled.
     Debug.Print "BiDi Warning in RecordEventsForSeconds: " & Err.description
-    Resume CleanUp
+    Resume cleanup
 End Sub
 
 Public Sub ProcessRecorderQueue()
@@ -11729,7 +11729,7 @@ Private Sub NoteDiscoveryPromptOpened(ByVal contextId As String)
     If Not m_isRecording Then Exit Sub
     If Len(contextId) = 0 Then Exit Sub
     If m_discoveryPromptOpenCtxs Is Nothing Then Set m_discoveryPromptOpenCtxs = New Dictionary
-    If m_discoveryPromptOpenCtxs.count = 0 And m_discoveryDomCaptureEnabled And _
+    If m_discoveryPromptOpenCtxs.Count = 0 And m_discoveryDomCaptureEnabled And _
        m_discoveryManualPumpActive Then m_discoveryPromptPauseCount = m_discoveryPromptPauseCount + 1
     m_discoveryPromptOpenCtxs(contextId) = True
 End Sub
@@ -11739,12 +11739,12 @@ Private Sub NoteDiscoveryPromptEnded(ByVal contextId As String)
     If m_discoveryPromptOpenCtxs Is Nothing Then Exit Sub
     If Not m_discoveryPromptOpenCtxs.Exists(contextId) Then Exit Sub
     m_discoveryPromptOpenCtxs.Remove contextId
-    If m_discoveryPromptOpenCtxs.count = 0 Then m_nextDiscoveryDomPollMs = 0#
+    If m_discoveryPromptOpenCtxs.Count = 0 Then m_nextDiscoveryDomPollMs = 0#
 End Sub
 
 Private Function DiscoveryPromptOpenCount() As Long
     If m_discoveryPromptOpenCtxs Is Nothing Then Exit Function
-    DiscoveryPromptOpenCount = m_discoveryPromptOpenCtxs.count
+    DiscoveryPromptOpenCount = m_discoveryPromptOpenCtxs.Count
 End Function
 
 Private Sub ClearDiscoveryPromptPause()
@@ -11917,7 +11917,7 @@ Private Sub ProcessDiscoverySpaProbeChanges(ByVal probe As Dictionary)
     If Not TryGetObjectField(probe, "changes", changesObj) Then Exit Sub
     Dim changes As Collection
     Set changes = changesObj
-    If changes.count = 0 Then Exit Sub
+    If changes.Count = 0 Then Exit Sub
 
     Dim v As Variant
     Dim logSummary As String
@@ -11929,7 +11929,7 @@ Private Sub ProcessDiscoverySpaProbeChanges(ByVal probe As Dictionary)
     If Len(logSummary) > 500 Then logSummary = Left$(logSummary, 497) & "..."
     Dim dropped As Long, dropFirstTs As Double, dropLastTs As Double
     ReadProbeOverflow probe, dropped, dropFirstTs, dropLastTs
-    logSummary = logSummary & ProbeChangeCountSuffix(changes.count, dropped)
+    logSummary = logSummary & ProbeChangeCountSuffix(changes.Count, dropped)
     If m_debugMode Then Debug.Print "[BiDi Discovery SPA Activity] " & logSummary
 
     Dim relTime As String
@@ -12371,7 +12371,7 @@ Private Sub ProcessRecorderQueueCore(ByVal nonBlocking As Boolean, _
     batchStartMs = socket_.nowMs()
     Dim rqTrack As Boolean: rqTrack = m_isRecording
     If rqTrack Then NoteRecorderDrainStart batchStartMs
-    On Error GoTo CleanUp
+    On Error GoTo cleanup
 
     Do While processedCount < MAX_MESSAGES_PER_BATCH
         Set json = Nothing
@@ -12425,7 +12425,7 @@ Private Sub ProcessRecorderQueueCore(ByVal nonBlocking As Boolean, _
                                                 " | Err " & CStr(Err.Number) & ": " & Err.description
                 Err.Clear
             End If
-            On Error GoTo CleanUp
+            On Error GoTo cleanup
             consecutiveErrors = 0
         ElseIf json Is Nothing Then
             droppedCount = droppedCount + 1
@@ -12456,7 +12456,7 @@ Private Sub ProcessRecorderQueueCore(ByVal nonBlocking As Boolean, _
             Else
                 consecutiveErrors = 0
             End If
-            On Error GoTo CleanUp
+            On Error GoTo cleanup
 
             If consecutiveErrors >= 10 Then
                 Debug.Print "BiDi Critical: 10 consecutive dispatch errors. Abandoning queue."
@@ -12479,7 +12479,7 @@ Private Sub ProcessRecorderQueueCore(ByVal nonBlocking As Boolean, _
                     " additional recorder event drop(s) suppressed in this batch."
     End If
 
-CleanUp:
+cleanup:
     If rqTrack Then m_rqLastDrainEndMs = socket_.nowMs()
     m_isProcessingQueue = False
 
@@ -12521,8 +12521,8 @@ End Function
 '                      doing so silently turns a detected protocol violation into a skip.
 Private Function TryGetObjectField(ByVal source As Object, _
                                    ByVal key As String, _
-                                   ByRef value As Object) As Boolean
-    Set value = Nothing
+                                   ByRef Value As Object) As Boolean
+    Set Value = Nothing
     If source Is Nothing Then Exit Function
     If Not source.Exists(key) Then Exit Function
     If Not IsObject(source(key)) Then Exit Function
@@ -12531,16 +12531,16 @@ Private Function TryGetObjectField(ByVal source As Object, _
     Set candidate = source(key)
     If candidate Is Nothing Then Exit Function
 
-    Set value = candidate
+    Set Value = candidate
     TryGetObjectField = True
 End Function
 
 Private Function TryGetScalarTextField(ByVal source As Object, _
                                    ByVal key As String, _
-                                   ByRef value As String) As Boolean
+                                   ByRef Value As String) As Boolean
     ' Accepts any non-Null, non-object scalar that CStr can represent.
     ' This is intentionally not a strict vbString validator.
-    value = vbNullString
+    Value = vbNullString
     If source Is Nothing Then Exit Function
     If Not source.Exists(key) Then Exit Function
 
@@ -12548,7 +12548,7 @@ Private Function TryGetScalarTextField(ByVal source As Object, _
     Assign v, source(key)
     If IsObject(v) Or IsNull(v) Or IsEmpty(v) Or IsError(v) Then Exit Function
 
-    value = CStr(v)
+    Value = CStr(v)
     TryGetScalarTextField = True
 End Function
 
@@ -12704,7 +12704,7 @@ Private Sub FormatAndStoreLog(ByVal json As Object, Optional ByRef rawText As St
             End If
 
             Dim wasBlocked As Boolean: wasBlocked = False
-            If m_blockingPatterns.count > 0 And Len(ferUrl) > 0 Then
+            If m_blockingPatterns.Count > 0 And Len(ferUrl) > 0 Then
                 Dim ferTok As Variant
                 For Each ferTok In m_blockingPatterns
                     If UrlMatchesPattern(ferUrl, CStr(ferTok)) Then
@@ -12824,7 +12824,7 @@ End Sub
 ' lines.
 Private Sub PushTimelineLine(ByVal s As String)
     If m_recorderLogs Is Nothing Then Exit Sub
-    If m_recorderLogs.count >= MAX_LOG_SIZE Then
+    If m_recorderLogs.Count >= MAX_LOG_SIZE Then
         m_recorderLogs.Remove 1
         m_droppedHeadCount = m_droppedHeadCount + 1
     End If
@@ -12833,10 +12833,10 @@ End Sub
 
 ' Shared pattern semantics follow the Discovery Log contract: no '*' means a
 ' case-insensitive substring; '*' is the only wildcard and all other characters are literal.
-Private Function UrlMatchesPattern(ByVal url As String, ByVal pat As String) As Boolean
+Private Function UrlMatchesPattern(ByVal Url As String, ByVal pat As String) As Boolean
     If Len(pat) = 0 Then Exit Function
 
-    Dim u As String: u = LCase$(url)
+    Dim u As String: u = LCase$(Url)
     Dim p As String: p = LCase$(pat)
     If InStr(p, "*") = 0 Then
         UrlMatchesPattern = (InStr(1, u, p, vbBinaryCompare) > 0)
@@ -12861,23 +12861,23 @@ Private Function UrlMatchesPattern(ByVal url As String, ByVal pat As String) As 
     UrlMatchesPattern = True
 End Function
 
-Private Function IsRecorderSuppressedUrl(ByVal url As String) As Boolean
+Private Function IsRecorderSuppressedUrl(ByVal Url As String) As Boolean
     If m_excludeResources Then
-        If IsNoiseUrl(url) Then IsRecorderSuppressedUrl = True: Exit Function
+        If IsNoiseUrl(Url) Then IsRecorderSuppressedUrl = True: Exit Function
     End If
-    If m_excludeScripts Then IsRecorderSuppressedUrl = IsScriptUrl(url)
+    If m_excludeScripts Then IsRecorderSuppressedUrl = IsScriptUrl(Url)
 End Function
 
-Private Function IsScriptUrl(ByVal url As String) As Boolean
-    Dim p As String: p = LCase$(url)
+Private Function IsScriptUrl(ByVal Url As String) As Boolean
+    Dim p As String: p = LCase$(Url)
     Dim cut As Long
     cut = InStr(1, p, "#"): If cut > 0 Then p = Left$(p, cut - 1)
     cut = InStr(1, p, "?"): If cut > 0 Then p = Left$(p, cut - 1)
     IsScriptUrl = (Right$(p, 3) = ".js" Or Right$(p, 4) = ".mjs")
 End Function
 
-Private Function IsNoiseUrl(ByVal url As String) As Boolean
-    Dim lUrl As String: lUrl = LCase(url)
+Private Function IsNoiseUrl(ByVal Url As String) As Boolean
+    Dim lUrl As String: lUrl = LCase(Url)
     
     If InStr(lUrl, "/_next/static/") > 0 Or _
        InStr(lUrl, "webworker.js") > 0 Or _
@@ -12919,7 +12919,7 @@ Private Function IsNoiseUrl(ByVal url As String) As Boolean
 End Function
 
 Private Function UrlPathHasExactSegment( _
-    ByVal url As String, _
+    ByVal Url As String, _
     ByVal segmentName As String) As Boolean
 
     Dim lUrl As String
@@ -12935,7 +12935,7 @@ Private Function UrlPathHasExactSegment( _
     Dim afterPos As Long
     Dim nextChar As String
 
-    lUrl = LCase$(url)
+    lUrl = LCase$(Url)
     lSegment = LCase$(segmentName)
     If Len(lSegment) = 0 Then Exit Function
 
@@ -13013,13 +13013,13 @@ Private Function RedactPathAssignmentValues(ByVal pathText As String) As String
     RedactPathAssignmentValues = result
 End Function
 
-Private Function StripUrlFragment(ByVal url As String) As String
+Private Function StripUrlFragment(ByVal Url As String) As String
     Dim h As Long
-    h = InStr(url, "#")
+    h = InStr(Url, "#")
     If h > 0 Then
-        StripUrlFragment = Left$(url, h - 1)
+        StripUrlFragment = Left$(Url, h - 1)
     Else
-        StripUrlFragment = url
+        StripUrlFragment = Url
     End If
 End Function
 
@@ -13073,35 +13073,35 @@ Private Function IsOperationToken(ByVal v As String) As Boolean
     IsOperationToken = Not (v Like "*[!A-Za-z0-9_.-]*")
 End Function
 
-Private Function BodyCaptureIdentityUrl(ByVal url As String) As String
+Private Function BodyCaptureIdentityUrl(ByVal Url As String) As String
     ' Internal BODY de-duplication identity. Query values remain available here so distinct
     ' request URLs can be captured separately, but fragments are excluded because they are not
     ' part of the HTTP request. This value is never written to the Discovery Log.
-    BodyCaptureIdentityUrl = StripUrlFragment(url)
+    BodyCaptureIdentityUrl = StripUrlFragment(Url)
 End Function
 
-Private Function NormalizeNavigationDetail(ByVal url As String) As String
+Private Function NormalizeNavigationDetail(ByVal Url As String) As String
     ' A fragment may carry credentials (OAuth/OIDC code, tokens, state), so it is redacted as a
     ' whole; no key is classified as safe. Only a literal # delimits it (%23 does not).
     Dim h As Long
-    h = InStr(url, "#")
+    h = InStr(Url, "#")
     If h <= 0 Then
-        NormalizeNavigationDetail = NormalizeEndpointKey(url)
+        NormalizeNavigationDetail = NormalizeEndpointKey(Url)
         Exit Function
     End If
 
     Dim baseUrl As String
-    baseUrl = Left$(url, h - 1)
-    If h = Len(url) Then
+    baseUrl = Left$(Url, h - 1)
+    If h = Len(Url) Then
         NormalizeNavigationDetail = NormalizeEndpointKey(baseUrl) & "#"
     Else
         NormalizeNavigationDetail = NormalizeEndpointKey(baseUrl) & "#<fragment-redacted>"
     End If
 End Function
 
-Private Function NormalizeEndpointKey(ByVal url As String) As String
+Private Function NormalizeEndpointKey(ByVal Url As String) As String
     On Error GoTo Fallback
-    Dim s As String: s = url
+    Dim s As String: s = Url
     ' Collapse data: URIs before URL parsing; embedded namespace URLs inside payloads are
     ' not real hosts.
     If Left$(LCase$(s), 5) = "data:" Then
@@ -13138,12 +13138,12 @@ Private Function NormalizeEndpointKey(ByVal url As String) As String
     NormalizeEndpointKey = keyStr
     Exit Function
 Fallback:
-    NormalizeEndpointKey = StripUrlFragment(url)
+    NormalizeEndpointKey = StripUrlFragment(Url)
 End Function
 
 
-Private Function IsIdleIgnored(ByVal url As String) As Boolean
-    Dim lUrl As String: lUrl = LCase(url)
+Private Function IsIdleIgnored(ByVal Url As String) As Boolean
+    Dim lUrl As String: lUrl = LCase(Url)
     Dim defToks() As String: defToks = Split(DEFAULT_IGNORE_NETWORK, ",")
     Dim i As Long, t As String
     For i = LBound(defToks) To UBound(defToks)
@@ -13183,8 +13183,8 @@ Private Sub BumpSuppressed(ByVal keyStr As String, Optional ByVal idleState As S
     If Len(idleState) > 0 Then keyStr = keyStr & " | idle=" & idleState
 
     If m_recSuppByKey.Exists(keyStr) Then
-        m_recSuppByKey.item(keyStr) = CLng(m_recSuppByKey.item(keyStr)) + 1
-    ElseIf m_recSuppByKey.count < MAX_SUPPRESSED_KEYS Then
+        m_recSuppByKey.Item(keyStr) = CLng(m_recSuppByKey.Item(keyStr)) + 1
+    ElseIf m_recSuppByKey.Count < MAX_SUPPRESSED_KEYS Then
         m_recSuppByKey.Add keyStr, 1
     Else
         m_recSuppOverflowCount = m_recSuppOverflowCount + 1
@@ -13195,7 +13195,7 @@ End Sub
 Private Sub AppendSuppressedSummary()
     On Error Resume Next
     If m_recorderLogs Is Nothing Or m_recSuppByKey Is Nothing Then Exit Sub
-    If m_recSuppByKey.count = 0 And m_recSuppOverflowCount = 0 Then Exit Sub
+    If m_recSuppByKey.Count = 0 And m_recSuppOverflowCount = 0 Then Exit Sub
 
     Dim topKeys() As String
     Dim topCounts() As Long
@@ -13210,7 +13210,7 @@ Private Sub AppendSuppressedSummary()
     Dim i As Long
 
     For Each k In m_recSuppByKey.keys
-        countVal = CLng(m_recSuppByKey.item(k))
+        countVal = CLng(m_recSuppByKey.Item(k))
         total = total + CDbl(countVal)
 
         insertPos = topUsed
@@ -13234,7 +13234,7 @@ Private Sub AppendSuppressedSummary()
 
     Dim summaryLine As String
     summaryLine = "[end] [SUPPRESSED-TOTAL] " & Format$(total, "0") & _
-                  " event(s) filtered, " & m_recSuppByKey.count & " distinct key(s)"
+                  " event(s) filtered, " & m_recSuppByKey.Count & " distinct key(s)"
     If m_recSuppOverflowCount > 0 Then
         summaryLine = summaryLine & " (+" & m_recSuppOverflowCount & _
                       " event(s) not recorded by key, key limit reached)"
@@ -13247,9 +13247,9 @@ Private Sub AppendSuppressedSummary()
         m_recorderLogs.Add "[end] [SUPPRESSED] count=" & topCounts(i) & " | key=" & topKeys(i)
     Next i
 
-    If m_recSuppByKey.count > MAX_SUPPRESSED_SUMMARY_LINES Then
+    If m_recSuppByKey.Count > MAX_SUPPRESSED_SUMMARY_LINES Then
         m_recorderLogs.Add "[end] [SUPPRESSED] ... and " & _
-                           (m_recSuppByKey.count - MAX_SUPPRESSED_SUMMARY_LINES) & _
+                           (m_recSuppByKey.Count - MAX_SUPPRESSED_SUMMARY_LINES) & _
                            " more recorded distinct key(s)"
     End If
     On Error GoTo 0
@@ -13260,7 +13260,7 @@ End Sub
 ' the browser holds across a navigation then costs at most DISCOVERY_POLL_COMMAND_TIMEOUT_MS and
 ' logs no [RECOVERY]; the caller treats the error as "probe unavailable" and retries later.
 Private Function QuerySpaProbeForDiscoveryPoll(ByVal contextId As String) As Dictionary
-    On Error GoTo Failed
+    On Error GoTo failed
     Dim targetDic As New Dictionary
     targetDic.Add "context", contextId
     Dim params As New Dictionary
@@ -13286,7 +13286,7 @@ Private Function QuerySpaProbeForDiscoveryPoll(ByVal contextId As String) As Dic
     On Error GoTo 0
     Exit Function
 
-Failed:
+failed:
     Dim errNum As Long: errNum = Err.Number
     Dim errSrc As String: errSrc = Err.source
     Dim errDesc As String: errDesc = Err.description
@@ -13372,10 +13372,10 @@ Private Function BuildSpaProbeFalseFlags(ByVal health As Object) As String
     BuildSpaProbeFalseFlags = s
 End Function
 
-Private Function CompactProbeDiagnosticText(ByVal value As String, _
+Private Function CompactProbeDiagnosticText(ByVal Value As String, _
                                             Optional ByVal maxChars As Long = 240) As String
     Dim s As String
-    s = Replace(value, vbCrLf, " ")
+    s = Replace(Value, vbCrLf, " ")
     s = Replace(s, vbCr, " ")
     s = Replace(s, vbLf, " ")
     s = Trim$(s)
@@ -13480,7 +13480,7 @@ Private Sub ProcessSpaProbeChangesForDiagnostics(ByVal probe As Dictionary, _
     If Not TryGetObjectField(probe, "changes", changesObj) Then GoTo EvaluateNet
     Dim changes As Collection
     Set changes = changesObj
-    If changes.count = 0 Then GoTo EvaluateNet
+    If changes.Count = 0 Then GoTo EvaluateNet
 
     Dim v As Variant
     Dim logSummary As String
@@ -13492,7 +13492,7 @@ Private Sub ProcessSpaProbeChangesForDiagnostics(ByVal probe As Dictionary, _
     If Len(logSummary) > 500 Then logSummary = Left$(logSummary, 497) & "..."
     Dim dropped As Long, dropFirstTs As Double, dropLastTs As Double
     ReadProbeOverflow probe, dropped, dropFirstTs, dropLastTs
-    logSummary = logSummary & ProbeChangeCountSuffix(changes.count, dropped)
+    logSummary = logSummary & ProbeChangeCountSuffix(changes.Count, dropped)
     If dropped > 0 And Not ctx Is Nothing Then
         If ctx.Exists("changeOverflow") Then
             ctx("changeOverflow") = CLng(ctx("changeOverflow")) + dropped
@@ -13654,10 +13654,10 @@ Private Function WidthText(ByVal lo As Double, ByVal hi As Double) As String
     If lo > 0 And hi > 0 Then WidthText = Format(hi - lo, "0.0") Else WidthText = "unbounded"
 End Function
 
-Private Sub RecordContentRender(ByVal epochMs As Double, ByVal path As String)
+Private Sub RecordContentRender(ByVal epochMs As Double, ByVal Path As String)
     If epochMs <= 0 Then Exit Sub
     m_renderEpochRing(m_renderRingCount Mod RENDER_RING_SIZE) = epochMs
-    m_renderPathRing(m_renderRingCount Mod RENDER_RING_SIZE) = path
+    m_renderPathRing(m_renderRingCount Mod RENDER_RING_SIZE) = Path
     If m_renderRingCount < 2147483647 Then m_renderRingCount = m_renderRingCount + 1
     If epochMs > m_lastContentRenderEpochMs Then m_lastContentRenderEpochMs = epochMs
 End Sub
@@ -13666,7 +13666,7 @@ Private Sub RecordWaitJson(ByVal json As Object, ByVal key As String)
     Dim lo As Double, hi As Double
     GetCompletionInterval json, lo, hi
     If m_waitJsonRecords Is Nothing Then Set m_waitJsonRecords = New Collection
-    If m_waitJsonRecords.count >= 100 Then Exit Sub
+    If m_waitJsonRecords.Count >= 100 Then Exit Sub
 
     Dim arrivalMs As Double
     Dim arrivalSec As Double
@@ -13756,7 +13756,7 @@ End Sub
 '   completion may precede probe observation. Only SUSPECT reserves the adjacent-wait hint.
 Private Sub EmitRenderEvidenceVerdict(ByVal relTime As String)
     If m_waitJsonRecords Is Nothing Then Exit Sub
-    If m_waitJsonRecords.count = 0 Then Exit Sub
+    If m_waitJsonRecords.Count = 0 Then Exit Sub
 
     Dim rec As Variant, firstSuspect As Variant, firstUnresolved As Variant
     Dim rel As String, unresolvedRel As String
@@ -13783,7 +13783,7 @@ Private Sub EmitRenderEvidenceVerdict(ByVal relTime As String)
     Next rec
 
     Dim counts As String
-    counts = " | json=" & m_waitJsonRecords.count & " | resolved=" & nAfter & _
+    counts = " | json=" & m_waitJsonRecords.Count & " | resolved=" & nAfter & _
              " | indeterminate=" & nInd & " | unobserved=" & nUnobs & " | suspect=" & nSuspect
 
     If nSuspect > 0 Then
@@ -13816,9 +13816,9 @@ Private Sub LogInvalidProbeSelectors(ByVal probe As Dictionary, ByVal contextId 
     Set invalidItems = probe("invalidSelectors")
     If invalidItems Is Nothing Then Exit Sub
 
-    Dim item As Variant
-    For Each item In invalidItems
-        Dim selectorText As String: selectorText = CStr(item)
+    Dim Item As Variant
+    For Each Item In invalidItems
+        Dim selectorText As String: selectorText = CStr(Item)
         If Len(selectorText) > 0 Then
             If Not m_reportedInvalidSelectors.Exists(selectorText) Then
                 m_reportedInvalidSelectors.Add selectorText, True
@@ -13829,7 +13829,7 @@ Private Sub LogInvalidProbeSelectors(ByVal probe As Dictionary, ByVal contextId 
                                        " | ctx=" & contextId
             End If
         End If
-    Next item
+    Next Item
 Done:
 End Sub
 
@@ -14310,7 +14310,7 @@ Private Sub PushForensicIncidentLine(ByVal line As String)
         storedLine = Left$(storedLine, MAX_FORENSIC_INCIDENT_LINE_CHARS - 14) & "...(truncated)"
     End If
 
-    If m_forensicIncidentLogs.count >= MAX_FORENSIC_INCIDENT_LOG_SIZE Then
+    If m_forensicIncidentLogs.Count >= MAX_FORENSIC_INCIDENT_LOG_SIZE Then
         m_forensicIncidentLogs.Remove 1
         m_forensicIncidentDroppedHeadCount = m_forensicIncidentDroppedHeadCount + 1
     End If
@@ -15014,7 +15014,7 @@ Private Function FormatJavaScriptError(ByVal details As Object) As String
                     Dim i As Long
                     stack = "--- JS Stack Trace ---"
 
-                    For i = 1 To framesObj.count
+                    For i = 1 To framesObj.Count
                         Dim frameObj As Object
                         Set frameObj = Nothing
                         If IsObject(framesObj(i)) Then Set frameObj = framesObj(i)
@@ -15165,9 +15165,9 @@ Private Function MergeToJsArray(ByVal defaultItems As String, ByVal userItems As
         Next v
     End If
     Dim result As String: result = "["
-    For i = 1 To items.count
+    For i = 1 To items.Count
         result = result & JsStringLiteral(CStr(items(i)))
-        If i < items.count Then result = result & ","
+        If i < items.Count Then result = result & ","
     Next i
     result = result & "]"
     
@@ -15747,7 +15747,7 @@ KeepContext:
 End Function
 
 Private Function IsOpenedTopLevelContext(ByVal contextId As String) As Boolean
-    On Error GoTo Failed
+    On Error GoTo failed
     Dim params As New Dictionary
     params.Add "root", contextId
     params.Add "maxDepth", 0
@@ -15762,13 +15762,13 @@ Private Function IsOpenedTopLevelContext(ByVal contextId As String) As Boolean
     Dim roots As Collection
     Set roots = GetPathObject(tree, "result.contexts")
     If roots Is Nothing Then Exit Function
-    If roots.count = 0 Then Exit Function
+    If roots.Count = 0 Then Exit Function
     If Not IsObject(roots(1)) Then Exit Function
     Dim node As Object: Set node = roots(1)
     If Len(GetPathString(node, "parent")) > 0 Then Exit Function
     IsOpenedTopLevelContext = (Len(GetPathString(node, "originalOpener")) > 0)
     Exit Function
-Failed:
+failed:
     Err.Clear
 End Function
 
@@ -16036,13 +16036,13 @@ CleanExit:
         On Error Resume Next
         Dim inflightDetail As String: inflightDetail = ""
         If ctx.Exists("lastInflightUrls") Then
-            Dim urls As Collection: Set urls = ctx("lastInflightUrls")
-            If Not urls Is Nothing Then
-                Dim urlCount As Long: urlCount = urls.count
+            Dim Urls As Collection: Set Urls = ctx("lastInflightUrls")
+            If Not Urls Is Nothing Then
+                Dim urlCount As Long: urlCount = Urls.Count
                 Dim ui As Long
                 For ui = 1 To urlCount
                     If ui <= 10 Then
-                        inflightDetail = inflightDetail & vbCrLf & "  " & CStr(urls(ui))
+                        inflightDetail = inflightDetail & vbCrLf & "  " & CStr(Urls(ui))
                     End If
                 Next ui
                 If urlCount > 10 Then
@@ -16184,7 +16184,7 @@ Private Sub WriteSpaWaitEnd(ByVal outcome As String, _
     ' Wait spans let Stop-time BODY selection prefer responses around synchronized actions.
     If ctx.Exists("bodySpanBeginSec") Then
         If m_bodyWaitSpans Is Nothing Then Set m_bodyWaitSpans = New Collection
-        If m_bodyWaitSpans.count < 1000 Then _
+        If m_bodyWaitSpans.Count < 1000 Then _
             m_bodyWaitSpans.Add Array(CDbl(ctx("bodySpanBeginSec")), (socket_.nowMs() / 1000) - m_recorderStartTime)
     End If
 
@@ -16541,12 +16541,12 @@ Private Sub RunRequiredSpaSync(ByVal contextId As String, _
                                ByVal minStableMs As Long, _
                                ByVal maxTimeoutMs As Long)
     m_lastSyncAttempted = True
-    On Error GoTo Failed
+    On Error GoTo failed
     WaitForNetworkIdleSpa minStableMs, maxTimeoutMs, contextId
     m_lastSyncSucceeded = True
     Exit Sub
 
-Failed:
+failed:
     Dim errorNumber As Long: errorNumber = Err.Number
     Dim errorSource As String: errorSource = Err.source
     Dim errorDescription As String: errorDescription = Err.description
@@ -17291,7 +17291,7 @@ End Sub
 Private Function TryResolveWindowRealmForContext(ByVal contextId As String, _
                                                  ByRef realmId As String) As Boolean
     realmId = vbNullString
-    On Error GoTo Failed
+    On Error GoTo failed
 
     Dim params As New Dictionary
     params.Add "context", contextId
@@ -17325,7 +17325,7 @@ Private Function TryResolveWindowRealmForContext(ByVal contextId As String, _
     Next r
     Exit Function
 
-Failed:
+failed:
     realmId = vbNullString
     Err.Clear
 End Function
@@ -17338,7 +17338,7 @@ Private Function TryCallDiscoveryActionInContext(ByVal contextId As String, _
                                                  ByVal functionDeclaration As String, _
                                                  ByRef failure As String) As Boolean
     failure = vbNullString
-    On Error GoTo Failed
+    On Error GoTo failed
 
     Dim target As New Dictionary
     Dim realmId As String
@@ -17376,7 +17376,7 @@ Private Function TryCallDiscoveryActionInContext(ByVal contextId As String, _
     TryCallDiscoveryActionInContext = True
     Exit Function
 
-Failed:
+failed:
     failure = "Err " & CStr(Err.Number) & ": " & Err.description
     Err.Clear
 End Function
@@ -17392,7 +17392,7 @@ Private Function TryDisposeUserActionReadSeq(ByVal contextId As String, _
         "if(!r)return -1;var s=(typeof r.getSeq==='function')?r.getSeq():-2;" & _
         "if(typeof r.dispose==='function')r.dispose();return s;}"
     failure = vbNullString
-    On Error GoTo Failed
+    On Error GoTo failed
 
     Dim target As New Dictionary
     Dim realmId As String
@@ -17434,7 +17434,7 @@ Private Function TryDisposeUserActionReadSeq(ByVal contextId As String, _
     TryDisposeUserActionReadSeq = True
     Exit Function
 
-Failed:
+failed:
     failure = "Err " & CStr(Err.Number) & ": " & Err.description
     Err.Clear
 End Function
@@ -17528,7 +17528,7 @@ Private Sub RepairDiscoveryActionListeners()
     If Not m_isRecording Or Not m_captureUserActions Then Exit Sub
     If Len(m_userActionPreloadScriptId) = 0 Then Exit Sub
     If m_userActionPendingRebind Is Nothing Then Exit Sub
-    If m_userActionPendingRebind.count = 0 Then Exit Sub
+    If m_userActionPendingRebind.Count = 0 Then Exit Sub
 
     ' Idempotent rebind: remove and add the four document listeners. This covers
     ' document.open() deleting event handlers while preserving the JS realm and token.
@@ -17751,7 +17751,7 @@ Done:
 End Sub
 
 Private Sub AddPopupScopeContext(ByVal ctx As String, ByVal parentId As String, _
-                                 ByVal openerId As String, ByVal url As String, _
+                                 ByVal openerId As String, ByVal Url As String, _
                                  ByVal fromEvent As Boolean)
     If m_popupScopeAllowed.Exists(ctx) Then Exit Sub
     m_popupScopeAllowed(ctx) = True
@@ -17765,7 +17765,7 @@ Private Sub AddPopupScopeContext(ByVal ctx As String, ByVal parentId As String, 
         PushTimelineLine "[" & Format$(RecorderRelativeSeconds(), "0.00") & _
                          "s] [USER-ACTION-SCOPE] status=added | ctx=" & ctx & _
                          " | via=originalOpener | opener=" & openerId & _
-                         " | url=" & NormalizeNavigationDetail(url) & _
+                         " | url=" & NormalizeNavigationDetail(Url) & _
                          " | source=" & IIf(fromEvent, "contextCreated", "getTree") & _
                          IIf(fromEvent, EventArrivalSuffix(), "")
     End If
@@ -17802,7 +17802,7 @@ Private Function RoutePopupScopedPush(ByVal json As Object, ByVal message As Str
     End If
 
     If m_popupPending Is Nothing Then Set m_popupPending = New Collection
-    If m_popupPending.count >= POPUP_PENDING_MAX Then
+    If m_popupPending.Count >= POPUP_PENDING_MAX Then
         m_popupPendingOverflow = m_popupPendingOverflow + 1
         NoteUserActionScopeDrop json, message
         Exit Function
@@ -17811,31 +17811,31 @@ Private Function RoutePopupScopedPush(ByVal json As Object, ByVal message As Str
     m_popupDeferredCount = m_popupDeferredCount + 1
 End Function
 
-Private Sub FlushPopupPendingForContext(ByVal ctx As String, ByVal accept As Boolean)
+Private Sub FlushPopupPendingForContext(ByVal ctx As String, ByVal Accept As Boolean)
     If m_popupPending Is Nothing Then Exit Sub
-    If m_popupPending.count = 0 Then Exit Sub
+    If m_popupPending.Count = 0 Then Exit Sub
     Dim keep As New Collection
-    Dim item As Variant
-    For Each item In m_popupPending
-        If StrComp(CStr(item(0)), ctx, vbBinaryCompare) = 0 Then
-            If accept Then
+    Dim Item As Variant
+    For Each Item In m_popupPending
+        If StrComp(CStr(Item(0)), ctx, vbBinaryCompare) = 0 Then
+            If Accept Then
                 m_popupDeferredAcceptedCount = m_popupDeferredAcceptedCount + 1
-                HandleDiscoveryUserActionPushCore item(1), CStr(item(2)), CStr(item(3)), CStr(item(4)), True
+                HandleDiscoveryUserActionPushCore Item(1), CStr(Item(2)), CStr(Item(3)), CStr(Item(4)), True
             Else
                 m_popupOutOfScopeDropped = m_popupOutOfScopeDropped + 1
             End If
         Else
-            keep.Add item
+            keep.Add Item
         End If
-    Next item
+    Next Item
     Set m_popupPending = keep
 End Sub
 
 Private Sub ResolvePendingPopupPushesSafe(ByVal force As Boolean)
-    On Error GoTo Failed
+    On Error GoTo failed
     ResolvePendingPopupPushes force
     Exit Sub
-Failed:
+failed:
     Err.Clear
 End Sub
 
@@ -17844,7 +17844,7 @@ End Sub
 Private Sub ResolvePendingPopupPushes(ByVal force As Boolean)
     If Not m_isRecording Or Not m_capturePopupActions Then Exit Sub
     If m_popupPending Is Nothing Then Exit Sub
-    If m_popupPending.count = 0 Then Exit Sub
+    If m_popupPending.Count = 0 Then Exit Sub
 
     Dim nowValue As Double: nowValue = socket_.nowMs()
     If Not force Then
@@ -17887,25 +17887,25 @@ Private Sub ResolvePendingPopupPushes(ByVal force As Boolean)
     End If
 
     Dim keep As New Collection
-    Dim item As Variant
+    Dim Item As Variant
     Dim ctx As String
-    For Each item In m_popupPending
-        ctx = CStr(item(0))
+    For Each Item In m_popupPending
+        ctx = CStr(Item(0))
         If m_popupScopeAllowed.Exists(ctx) Then
             m_popupDeferredAcceptedCount = m_popupDeferredAcceptedCount + 1
-            HandleDiscoveryUserActionPushCore item(1), CStr(item(2)), CStr(item(3)), CStr(item(4)), True
+            HandleDiscoveryUserActionPushCore Item(1), CStr(Item(2)), CStr(Item(3)), CStr(Item(4)), True
         ElseIf treeKnown And parentById.Exists(ctx) Then
             ' Live but not related to the recorder tree: decided out of scope.
             m_popupScopeRejected(ctx) = True
             m_popupOutOfScopeDropped = m_popupOutOfScopeDropped + 1
-        ElseIf force Or (nowValue - CDbl(item(5))) >= POPUP_PENDING_GIVEUP_MS Then
+        ElseIf force Or (nowValue - CDbl(Item(5))) >= POPUP_PENDING_GIVEUP_MS Then
             ' Context already gone (or tree unavailable): membership cannot be proven.
             m_popupUnresolvedDropped = m_popupUnresolvedDropped + 1
-            NoteUserActionScopeDrop item(1), CStr(item(2))
+            NoteUserActionScopeDrop Item(1), CStr(Item(2))
         Else
-            keep.Add item
+            keep.Add Item
         End If
-    Next item
+    Next Item
     Set m_popupPending = keep
 End Sub
 
@@ -17960,10 +17960,10 @@ Private Sub NotePopupDocumentLoaded(ByVal ctx As String)
 End Sub
 
 Private Sub EnsurePopupObserversDueSafe()
-    On Error GoTo Failed
+    On Error GoTo failed
     EnsurePopupObserversDue
     Exit Sub
-Failed:
+failed:
     Err.Clear
 End Sub
 
@@ -17972,7 +17972,7 @@ End Sub
 Private Sub EnsurePopupObserversDue()
     If Not m_isRecording Or Not m_capturePopupActions Then Exit Sub
     If m_popupEnsureDue Is Nothing Then Exit Sub
-    If m_popupEnsureDue.count = 0 Then Exit Sub
+    If m_popupEnsureDue.Count = 0 Then Exit Sub
     If Len(m_userActionInstallJs) = 0 Or Len(m_userActionPreloadScriptId) = 0 Then Exit Sub
 
     Dim nowValue As Double: nowValue = socket_.nowMs()
@@ -18303,9 +18303,9 @@ Private Sub AppendUserActionStats()
                      " | seqEndUnverified=" & CStr(m_userActionSeqEndUnverified)
     If m_capturePopupActions Then
         Dim scopeCount As Long
-        If Not m_popupScopeAllowed Is Nothing Then scopeCount = m_popupScopeAllowed.count
+        If Not m_popupScopeAllowed Is Nothing Then scopeCount = m_popupScopeAllowed.Count
         Dim stillPending As Long
-        If Not m_popupPending Is Nothing Then stillPending = m_popupPending.count
+        If Not m_popupPending Is Nothing Then stillPending = m_popupPending.Count
         PushTimelineLine "[end] [USER-ACTION-SCOPE-STATS] scopeContexts=" & CStr(scopeCount) & _
                          " | openedContexts=" & CStr(m_popupScopeOpenedCount) & _
                          " | deferred=" & CStr(m_popupDeferredCount) & _
@@ -18659,7 +18659,7 @@ Private Function TryAddShadowUnlockerPreload(ByVal generation As Double, _
     failureSource = vbNullString
     failureDescription = vbNullString
 
-    On Error GoTo Failed
+    On Error GoTo failed
 
     Dim params As New Dictionary
     params.Add "functionDeclaration", BuildShadowUnlockerPreloadSource(generation, enabled)
@@ -18680,7 +18680,7 @@ Private Function TryAddShadowUnlockerPreload(ByVal generation As Double, _
     TryAddShadowUnlockerPreload = True
     Exit Function
 
-Failed:
+failed:
     failureNumber = Err.Number
     failureSource = Err.source
     failureDescription = Err.description
@@ -18743,7 +18743,7 @@ End Sub
 Private Function TryRestoreShadowUnlockerInContext(ByVal contextId As String, _
                                                    ByRef failureDescription As String) As Boolean
     failureDescription = vbNullString
-    On Error GoTo Failed
+    On Error GoTo failed
 
     Dim target As New Dictionary
     Dim realmId As String
@@ -18771,7 +18771,7 @@ Private Function TryRestoreShadowUnlockerInContext(ByVal contextId As String, _
     TryRestoreShadowUnlockerInContext = True
     Exit Function
 
-Failed:
+failed:
     failureDescription = "Err " & CStr(Err.Number) & ": " & Err.description
     Err.Clear
 End Function
@@ -18802,7 +18802,7 @@ Private Function RestoreShadowUnlockerInCurrentRealmsBestEffort() As Long
 
     Dim i As Long
     Dim failure As String
-    For i = 1 To contexts.count
+    For i = 1 To contexts.Count
         If Not TryRestoreShadowUnlockerInContext(CStr(contexts(i)), failure) Then
             RestoreShadowUnlockerInCurrentRealmsBestEffort = _
                 RestoreShadowUnlockerInCurrentRealmsBestEffort + 1
@@ -18978,12 +18978,12 @@ Private Function TryEnableGlobalShadowUnlocker( _
     failureSource = vbNullString
     failureDescription = vbNullString
 
-    On Error GoTo Failed
+    On Error GoTo failed
     Call ExecuteEnableGlobalShadowUnlocker
     TryEnableGlobalShadowUnlocker = True
     Exit Function
 
-Failed:
+failed:
     failureNumber = Err.Number
     failureSource = Err.source
     failureDescription = Err.description
@@ -19037,8 +19037,8 @@ End Function
 Public Property Get PreferVisibleMatch() As Boolean
     PreferVisibleMatch = Not m_noVisibleMatchPreference
 End Property
-Public Property Let PreferVisibleMatch(ByVal value As Boolean)
-    m_noVisibleMatchPreference = Not value
+Public Property Let PreferVisibleMatch(ByVal Value As Boolean)
+    m_noVisibleMatchPreference = Not Value
 End Property
 
 ' False (default): ExecuteClick uses element.click(). True: hit-tests the target center and sends
@@ -19047,8 +19047,8 @@ End Property
 Public Property Get UseTrustedClick() As Boolean
     UseTrustedClick = m_useTrustedClick
 End Property
-Public Property Let UseTrustedClick(ByVal value As Boolean)
-    m_useTrustedClick = value
+Public Property Let UseTrustedClick(ByVal Value As Boolean)
+    m_useTrustedClick = Value
 End Property
 
 ' False (default): ExecuteInputValue uses the key-event path unless useNativeKeys:=True is passed.
@@ -19059,15 +19059,15 @@ End Property
 Public Property Get UseNativeKeys() As Boolean
     UseNativeKeys = m_useNativeKeys
 End Property
-Public Property Let UseNativeKeys(ByVal value As Boolean)
-    m_useNativeKeys = value
+Public Property Let UseNativeKeys(ByVal Value As Boolean)
+    m_useNativeKeys = Value
 End Property
 
 ' The forensic incident ring is independent of Discovery Log recording and DebugMode.
 ' GetForensicIncidentLog returns a snapshot so callers cannot mutate the internal ring.
 Public Property Get ForensicIncidentCount() As Long
     EnsureForensicIncidentLog
-    ForensicIncidentCount = m_forensicIncidentLogs.count
+    ForensicIncidentCount = m_forensicIncidentLogs.Count
 End Property
 
 Public Property Get ForensicIncidentDroppedHeadCount() As Long
@@ -19078,10 +19078,10 @@ Public Function GetForensicIncidentLog() As Collection
     EnsureForensicIncidentLog
 
     Dim snapshot As New Collection
-    Dim item As Variant
-    For Each item In m_forensicIncidentLogs
-        snapshot.Add CStr(item)
-    Next item
+    Dim Item As Variant
+    For Each Item In m_forensicIncidentLogs
+        snapshot.Add CStr(Item)
+    Next Item
 
     Set GetForensicIncidentLog = snapshot
 End Function
@@ -19097,8 +19097,8 @@ End Sub
 Public Property Get DebugMode() As Boolean
     DebugMode = m_debugMode
 End Property
-Public Property Let DebugMode(ByVal value As Boolean)
-    m_debugMode = value
+Public Property Let DebugMode(ByVal Value As Boolean)
+    m_debugMode = Value
 End Property
 
 ' Controls guarded Office DoEvents inside communicator connection/command waits.
@@ -19106,8 +19106,8 @@ End Property
 Public Property Get AllowUiPump() As Boolean
     AllowUiPump = socket_.AllowUiPump
 End Property
-Public Property Let AllowUiPump(ByVal value As Boolean)
-    socket_.AllowUiPump = value
+Public Property Let AllowUiPump(ByVal Value As Boolean)
+    socket_.AllowUiPump = Value
 End Property
 
 Public Property Get ShadowUnlockerRegistered() As Boolean
@@ -19118,7 +19118,7 @@ Public Property Get ShadowUnlockerScriptId() As String
 End Property
 Public Property Get AutoClickerRegistrationCount() As Long
     EnsureAutoClickerRegistry
-    AutoClickerRegistrationCount = m_autoClickerScriptIds.count
+    AutoClickerRegistrationCount = m_autoClickerScriptIds.Count
 End Property
 Public Function GetAutoClickerScriptId(ByVal xpath As Variant, _
                                        Optional ByVal searchShadow As Boolean = False) As String
@@ -19149,7 +19149,7 @@ Private Function TryExecutePhase(ByVal ctx As String, _
                                   ByVal key As String, _
                                   ByVal args As Collection, _
                                   ByVal await As Boolean, _
-                                  ByVal TIMEOUT As Long, _
+                                  ByVal timeout As Long, _
                                   ByRef outResult As String, _
                                   ByRef outErrNum As Long, _
                                   ByRef outErrDesc As String, _
@@ -19160,9 +19160,9 @@ Private Function TryExecutePhase(ByVal ctx As String, _
     ' the search page shows "Oops, something went wrong", and enabling them on only some clicks
     ' still breaks the "Cheapest" recalculation. Use them only for sites that reject synthetic clicks.
     If key = "click" And m_useTrustedClick Then
-        outResult = PerformTrustedClick(ctx, args, TIMEOUT)
+        outResult = PerformTrustedClick(ctx, args, timeout)
     Else
-        outResult = CallScript(GetActionJs(key), args, ctx, await, , TIMEOUT, allowAmbiguousRetry:=Not IsUnsafeToRetryAfterAmbiguousOutcome(key))
+        outResult = CallScript(GetActionJs(key), args, ctx, await, , timeout, allowAmbiguousRetry:=Not IsUnsafeToRetryAfterAmbiguousOutcome(key))
     End If
     
     TryExecutePhase = Err.Number
@@ -19179,7 +19179,7 @@ End Function
 Private Sub TrySyncPhase(ByVal ctx As String, _
                          ByVal waitNet As Boolean, _
                          ByVal stable As Long, _
-                         ByVal TIMEOUT As Long, _
+                         ByVal timeout As Long, _
                          ByVal chkUrl As Boolean)
     Dim syncErrNum As Long
     Dim syncErrDesc As String
@@ -19190,7 +19190,7 @@ Private Sub TrySyncPhase(ByVal ctx As String, _
 
         On Error Resume Next
         Err.Clear
-        Call SyncAfterAction(ctx, stable, TIMEOUT, chkUrl)
+        Call SyncAfterAction(ctx, stable, timeout, chkUrl)
         syncErrNum = Err.Number
         syncErrDesc = Err.description
         syncErrSrc = Err.source
@@ -19285,11 +19285,11 @@ End Sub
 
 ' GetPathValue traverses dot paths through Dictionaries and Collections; path indexes are
 ' zero-based while VBA Collection indexes are one-based.
-Private Function InternalTraverseFromObject(ByVal root As Object, ByVal path As String) As Variant
+Private Function InternalTraverseFromObject(ByVal root As Object, ByVal Path As String) As Variant
     ' TypeOf, not TypeName: TypeName costs ~180 us per call on parsed JSON objects (measured).
-    If root Is Nothing Or path = "" Then Exit Function
+    If root Is Nothing Or Path = "" Then Exit Function
     
-    Dim keys() As String: keys = Split(path, ".")
+    Dim keys() As String: keys = Split(Path, ".")
     Dim current As Object: Set current = root
     Dim i As Long, idx As Long
     
@@ -19299,7 +19299,7 @@ Private Function InternalTraverseFromObject(ByVal root As Object, ByVal path As 
             If IsObject(current(keys(i))) Then Set current = current(keys(i)) Else Exit Function
         ElseIf TypeOf current Is Collection And IsNumeric(keys(i)) Then
             idx = CLng(keys(i)) + 1
-            If idx < 1 Or idx > current.count Then Exit Function
+            If idx < 1 Or idx > current.Count Then Exit Function
             If IsObject(current(idx)) Then Set current = current(idx) Else Exit Function
         Else: Exit Function
         End If
@@ -19314,19 +19314,19 @@ Private Function InternalTraverseFromObject(ByVal root As Object, ByVal path As 
         End If
     ElseIf TypeOf current Is Collection And IsNumeric(lastKey) Then
         idx = CLng(lastKey) + 1
-        If idx >= 1 And idx <= current.count Then
+        If idx >= 1 And idx <= current.Count Then
             If IsObject(current(idx)) Then Set InternalTraverseFromObject = current(idx) _
             Else InternalTraverseFromObject = current(idx)
         End If
     End If
 End Function
 
-Private Function GetPathValue(ByVal root As Object, ByVal path As String) As Variant
-    Assign GetPathValue, InternalTraverseFromObject(root, path)
+Private Function GetPathValue(ByVal root As Object, ByVal Path As String) As Variant
+    Assign GetPathValue, InternalTraverseFromObject(root, Path)
 End Function
 
-Private Function GetPathString(ByVal root As Object, ByVal path As String) As String
-    Dim v As Variant: Assign v, GetPathValue(root, path)
+Private Function GetPathString(ByVal root As Object, ByVal Path As String) As String
+    Dim v As Variant: Assign v, GetPathValue(root, Path)
 
     ' Missing paths return Empty; explicit JSON null is represented as VBA Null.
     ' Both mean "no string value" to callers. Never pass Null to CStr.
@@ -19337,11 +19337,11 @@ End Function
 
 ' See "JSON field access policy" above TryGetObjectField.
 Private Function RequirePathString(ByVal root As Object, _
-                                   ByVal path As String, _
+                                   ByVal Path As String, _
                                    ByVal errorNumber As Long, _
                                    ByVal errorSource As String, _
                                    ByVal errorDescription As String) As String
-    Dim v As Variant: Assign v, GetPathValue(root, path)
+    Dim v As Variant: Assign v, GetPathValue(root, Path)
     Dim state As String
 
     If IsEmpty(v) Then
@@ -19358,12 +19358,12 @@ Private Function RequirePathString(ByVal root As Object, _
     End If
 
     Err.Raise errorNumber, errorSource, _
-              errorDescription & " (" & path & ": " & state & ")"
+              errorDescription & " (" & Path & ": " & state & ")"
 End Function
 
-Private Function GetPathObject(ByVal root As Object, ByVal path As String) As Object
+Private Function GetPathObject(ByVal root As Object, ByVal Path As String) As Object
     ' Verify Object type explicitly before Set; do not hide type errors with OERN.
-    Dim v As Variant: Assign v, GetPathValue(root, path)
+    Dim v As Variant: Assign v, GetPathValue(root, Path)
     If IsObject(v) Then Set GetPathObject = v
 End Function
 
@@ -19535,13 +19535,13 @@ End Function
 
 
 Private Function JwReadString(ByRef raw As String, ByRef b() As Byte, ByVal n As Long, _
-                              ByVal c As Long, ByRef value As String) As Boolean
+                              ByVal c As Long, ByRef Value As String) As Boolean
     Dim e As Long, esc As Boolean
-    value = vbNullString
+    Value = vbNullString
     If JwChar(b, n, c) <> 34 Then Exit Function
     e = JwSkipString(raw, b, n, c, esc)
     If e < 0 Or esc Then Exit Function
-    value = Mid$(raw, c + 1, e - c - 2)
+    Value = Mid$(raw, c + 1, e - c - 2)
     JwReadString = True
 End Function
 
@@ -19557,9 +19557,9 @@ End Function
 
 
 Private Function JwReadLong(ByRef raw As String, ByRef b() As Byte, ByVal n As Long, _
-                            ByVal c As Long, ByRef value As Long) As Boolean
+                            ByVal c As Long, ByRef Value As Long) As Boolean
     Dim e As Long, k As Long, ch As Long
-    value = 0
+    Value = 0
     If c < 1 Then Exit Function
     e = JwSkipValue(raw, b, n, c)
     If e <= c Or e - c > 9 Then Exit Function
@@ -19567,7 +19567,7 @@ Private Function JwReadLong(ByRef raw As String, ByRef b() As Byte, ByVal n As L
         ch = JwChar(b, n, k)
         If ch < 48 Or ch > 57 Then Exit Function
     Next k
-    value = CLng(Mid$(raw, c, e - c))
+    Value = CLng(Mid$(raw, c, e - c))
     JwReadLong = True
 End Function
 
@@ -19599,10 +19599,10 @@ Private Function RawMayHoldSuppressedUrl(ByRef raw As String) As Boolean
 End Function
 
 Private Function TryExtractRecorderScriptFastFields(ByRef raw As String, ByRef method As String, _
-                                                    ByRef reqId As String, ByRef url As String, _
+                                                    ByRef reqId As String, ByRef Url As String, _
                                                     ByRef redirectCount As Long) As Boolean
     On Error GoTo Fallback
-    method = vbNullString: reqId = vbNullString: url = vbNullString: redirectCount = 0
+    method = vbNullString: reqId = vbNullString: Url = vbNullString: redirectCount = 0
     If Not m_isRecording Then Exit Function
     If Not m_excludeScripts And Not m_excludeResources Then Exit Function
     If Not RawMayHoldSuppressedUrl(raw) Then Exit Function
@@ -19642,22 +19642,22 @@ Private Function TryExtractRecorderScriptFastFields(ByRef raw As String, ByRef m
         Dim resObj As Long: resObj = JwFindMember(raw, b, n, params, "response")
         If JwChar(b, n, resObj) <> 123 Then Exit Function
         p = JwFindMember(raw, b, n, resObj, "url")
-        If Not JwReadString(raw, b, n, p, url) Then Exit Function
+        If Not JwReadString(raw, b, n, p, Url) Then Exit Function
         Dim mime As String
         p = JwFindMember(raw, b, n, resObj, "mimeType")
         If Not JwReadString(raw, b, n, p, mime) Then Exit Function
         If InStr(1, LCase$(mime), "json", vbBinaryCompare) > 0 Then Exit Function
         If m_sigNetArmed And Not m_sigNetSeen Then
-            If UrlMatchesPattern(url, m_sigNetPattern) Then Exit Function
+            If UrlMatchesPattern(Url, m_sigNetPattern) Then Exit Function
         End If
     Else
         p = JwFindMember(raw, b, n, reqObj, "url")
-        If Not JwReadString(raw, b, n, p, url) Then Exit Function
-        If StrComp(url, "UNKNOWN", vbTextCompare) = 0 Then Exit Function
+        If Not JwReadString(raw, b, n, p, Url) Then Exit Function
+        If StrComp(Url, "UNKNOWN", vbTextCompare) = 0 Then Exit Function
     End If
-    If Len(url) = 0 Then Exit Function
+    If Len(Url) = 0 Then Exit Function
     ' Same suppression rule as FormatAndStoreLog; anything else takes the full parse.
-    If Not IsRecorderSuppressedUrl(url) Then
+    If Not IsRecorderSuppressedUrl(Url) Then
         If method <> "network.responseCompleted" Then Exit Function
         If Not m_excludeResources Then Exit Function
         If Not IsNoiseMime(mime) Then Exit Function
@@ -19670,22 +19670,22 @@ Fallback:
 End Function
 
 Private Sub ApplyRecorderScriptFastPath(ByVal method As String, ByVal reqId As String, _
-                                        ByVal url As String, ByVal redirectCount As Long)
+                                        ByVal Url As String, ByVal redirectCount As Long)
     If method = "network.beforeRequestSent" Then
         TrackRecorderRequestHopStartCore reqId, redirectCount
-        CacheRecorderRequest reqId, url
+        CacheRecorderRequest reqId, Url
     Else
         TrackRecorderRequestHopTerminalCore reqId, redirectCount
     End If
-    BumpSuppressed NormalizeEndpointKey(url), IIf(IsIdleIgnored(url), "skip", "track")
+    BumpSuppressed NormalizeEndpointKey(Url), IIf(IsIdleIgnored(Url), "skip", "track")
 End Sub
 
 
 Private Function ReadRawRequestHeaderState(ByRef raw As String, ByVal headerName As String, _
-                                           ByRef value As String) As Long
+                                           ByRef Value As String) As Long
     On Error GoTo Uncertain
     ReadRawRequestHeaderState = RAW_HEADER_UNCERTAIN
-    value = vbNullString
+    Value = vbNullString
     Dim b() As Byte: b = raw
     Dim n As Long: n = Len(raw)
     Dim root As Long: root = JwSkipWs(b, n, 1)
@@ -19707,10 +19707,10 @@ Private Function ReadRawRequestHeaderState(ByRef raw As String, ByVal headerName
         If StrComp(nm, headerName, vbTextCompare) = 0 Then
             valObj = JwFindMember(raw, b, n, c, "value")
             p = JwFindMember(raw, b, n, valObj, "value")
-            If JwReadString(raw, b, n, p, value) Then
+            If JwReadString(raw, b, n, p, Value) Then
                 ReadRawRequestHeaderState = RAW_HEADER_FOUND
             Else
-                value = vbNullString
+                Value = vbNullString
             End If
             Exit Function
         End If
@@ -19730,19 +19730,19 @@ Private Function ReadRawRequestHeaderState(ByRef raw As String, ByVal headerName
     Exit Function
 Uncertain:
     ReadRawRequestHeaderState = RAW_HEADER_UNCERTAIN
-    value = vbNullString
+    Value = vbNullString
 End Function
 
 Private Function TryReadRawRequestHeader(ByRef raw As String, ByVal headerName As String, _
-                                         ByRef value As String) As Boolean
-    TryReadRawRequestHeader = (ReadRawRequestHeaderState(raw, headerName, value) = RAW_HEADER_FOUND)
+                                         ByRef Value As String) As Boolean
+    TryReadRawRequestHeader = (ReadRawRequestHeaderState(raw, headerName, Value) = RAW_HEADER_FOUND)
 End Function
 
 
 ' Parser input reduction for recorded network events. The original raw event remains
 ' available for dispatch/body-scope decisions; only the JSON parser input is reduced.
 Private Function TryBuildReducedRecorderEvent(ByRef raw As String, ByRef reduced As String) As Boolean
-    On Error GoTo Fail
+    On Error GoTo fail
     reduced = vbNullString
     If Not m_isRecording Then Exit Function
     If InStr(1, raw, """network.", vbBinaryCompare) = 0 Then Exit Function
@@ -19800,7 +19800,7 @@ Private Function TryBuildReducedRecorderEvent(ByRef raw As String, ByRef reduced
 
     Dim pos As Long: pos = 1
     For k = 1 To cnt
-        If cuts(k, 1) < pos Then GoTo Fail
+        If cuts(k, 1) < pos Then GoTo fail
         reduced = reduced & Mid$(raw, pos, cuts(k, 1) - pos) & "[]"
         pos = cuts(k, 2)
     Next k
@@ -19810,7 +19810,7 @@ Private Function TryBuildReducedRecorderEvent(ByRef raw As String, ByRef reduced
     Exit Function
 Done:
     Exit Function
-Fail:
+fail:
     reduced = vbNullString
     TryBuildReducedRecorderEvent = False
 End Function

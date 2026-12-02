@@ -2,7 +2,7 @@ Attribute VB_Name = "BiDi_Sample"
 Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
-' Version 8.3 / MIT License / Copyright (c) hanamichi77777
+' Version 8.4 / MIT License / Copyright (c) hanamichi77777
 '
 ' Run one MainXX procedure at a time. Live-site selectors and network signals may
 ' change; rediscover them with the Discovery Log instead of adding fixed delays.
@@ -88,11 +88,11 @@ Private Function FindLatestExtensionVersionFolder(ByVal extensionRoot As String)
   Dim sortKey As String
   Dim bestKey As String
   For Each versionFolder In fso.GetFolder(extensionRoot).SubFolders
-    If fso.FileExists(fso.BuildPath(versionFolder.path, "manifest.json")) Then
+    If fso.FileExists(fso.BuildPath(versionFolder.Path, "manifest.json")) Then
       sortKey = ExtensionVersionSortKey(versionFolder.Name)
       If sortKey > bestKey Then
         bestKey = sortKey
-        FindLatestExtensionVersionFolder = versionFolder.path
+        FindLatestExtensionVersionFolder = versionFolder.Path
       End If
     End If
   Next versionFolder
@@ -131,8 +131,8 @@ Public Sub Main02()
   caps.EnableBiDiMode
   .OpenBrowser caps
    Dim bidi As New BiDiCommandWrapper: bidi.ConnectTo .GetWebSocketUrl
-    Dim url As String: url = "https://note.com/topic/novel"
-    bidi.ExecuteNavigateAndGetStatus url, True
+    Dim Url As String: Url = "https://note.com/topic/novel"
+    bidi.ExecuteNavigateAndGetStatus Url, True
     ' The scroll wait seeks practical quiescence; it does not exhaust an infinite feed.
     bidi.ExecuteLazyLoadScroll
 
@@ -141,7 +141,7 @@ Public Sub Main02()
     Set elms_title = .FindElements(By.xpath, "//a[contains(@href, '/n/') and @aria-label and @title]")
 
     Dim msgText As String, msgCaption As String
-    msgText = "Article count: " & elms_title.count
+    msgText = "Article count: " & elms_title.Count
     msgCaption = "Wait Complete"
     MESSAGEbox 0, msgText, msgCaption, MB_OK Or MB_ForeFront
 
@@ -176,8 +176,8 @@ Public Sub Main03()
     bidi.AddIdleIgnoreNetworkPattern "*client-side-metrics*"
     bidi.AddIdleIgnoreNetworkPattern "*fundingchoicesmessages.google.com*"
 
-    Dim url As String: url = "https://world.jorudan.co.jp/mln/en/"
-    bidi.ExecuteNavigateAndGetStatus url
+    Dim Url As String: Url = "https://world.jorudan.co.jp/mln/en/"
+    bidi.ExecuteNavigateAndGetStatus Url
     bidi.StartDiscoveryLog
     bidi.ExecuteInputValue "//input[@id='from_value']", "Tokyo", useKeyEvents:=False
     bidi.ExecuteInputValue "//input[@id='to_value']", "Shinjuku", useKeyEvents:=False
@@ -308,6 +308,8 @@ Public Sub Main07()
     .StartEdge
     Set caps = .CreateCapabilities
     caps.EnableBiDiMode
+    caps.SetGeolocationAware False
+    
     .OpenBrowser caps
     Set bidi = New BiDiCommandWrapper
     bidi.ConnectTo driver.GetWebSocketUrl
@@ -375,8 +377,8 @@ Public Sub Main08()
 
         bidi.StartDiscoveryLog
 
-        Dim url As String: url = "https://www.google.com/travel/flights"
-        bidi.ExecuteNavigateAndGetStatus url
+        Dim Url As String: Url = "https://www.google.com/travel/flights"
+        bidi.ExecuteNavigateAndGetStatus Url
 
         bidi.ExecuteSelectValue "(//div[@role='combobox'])[1]", "One way"
 
@@ -448,11 +450,11 @@ End Sub
 Public Sub Main09()
     Const MAX_RECORDING_SECONDS As Long = 300
 
-    Dim url As String
-    url = Trim$(InputBox("Paste the URL to record.", "Main09 - Target URL", "https://note.com/"))
-    If Len(url) = 0 Then Exit Sub
-    If Not (LCase$(url) Like "http://*" Or LCase$(url) Like "https://*") Then
-        MsgBox "Not a valid http(s) URL: " & url, vbExclamation
+    Dim Url As String
+    Url = Trim$(InputBox("Paste the URL to record.", "Main09 - Target URL", "https://note.com/"))
+    If Len(Url) = 0 Then Exit Sub
+    If Not (LCase$(Url) Like "http://*" Or LCase$(Url) Like "https://*") Then
+        MsgBox "Not a valid http(s) URL: " & Url, vbExclamation
         Exit Sub
     End If
 
@@ -465,7 +467,7 @@ Public Sub Main09()
     Dim failure As String
     Dim closeFailure As String
 
-    On Error GoTo Failed
+    On Error GoTo failed
     Set driver = New WebDriver
     driver.StartEdge
     Set caps = driver.CreateCapabilities
@@ -477,7 +479,7 @@ Public Sub Main09()
     Set bidi = New BiDiCommandWrapper
     bidi.ConnectTo driver.GetWebSocketUrl
 
-    MESSAGEbox 0, "Target: " & url & vbCrLf & vbCrLf & _
+    MESSAGEbox 0, "Target: " & Url & vbCrLf & vbCrLf & _
                "Click OK to start the recording and open the page." & vbCrLf & _
                "Operate the target tab. Then use STOP RECORDING in the separate tab " & _
                "(or close the STOP tab with X)." & vbCrLf & _
@@ -489,7 +491,7 @@ Public Sub Main09()
     ' and popups/new tabs it opens. The STOP tab and unrelated tabs are excluded.
     bidi.StartDiscoveryLog excludeImagesAndCss:=True, captureUserActions:=True
     recordingStarted = True
-    bidi.ExecuteNavigateAndGetStatus url
+    bidi.ExecuteNavigateAndGetStatus Url
     controlCtx = bidi.OpenDiscoveryStopTab()
     Debug.Print "Recorder control tab: " & controlCtx
     bidi.RecordEventsForSeconds MAX_RECORDING_SECONDS
@@ -503,16 +505,16 @@ Public Sub Main09()
     bidi.CloseDiscoveryStopTab
     If Err.Number <> 0 Then closeFailure = Err.description
     Err.Clear
-    On Error GoTo Failed
+    On Error GoTo failed
     bidi.StopAndSaveDiscoveryLog
     recordingStarted = False
-    GoTo CleanUp
+    GoTo cleanup
 
-Failed:
+failed:
     failure = "Err " & CStr(Err.Number) & ": " & Err.description
-    Resume CleanUp
+    Resume cleanup
 
-CleanUp:
+cleanup:
     On Error Resume Next
     If Not bidi Is Nothing Then
         bidi.CloseDiscoveryStopTab

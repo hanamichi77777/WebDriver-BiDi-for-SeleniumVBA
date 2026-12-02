@@ -11,7 +11,7 @@ Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
 ' MIT License / Copyright (c) hanamichi77777
-Private Const BIDI_SOCKET_VERSION As String = "8.3"
+Private Const BIDI_SOCKET_VERSION As String = "8.4"
 Private m_jpUseDouble As Boolean, m_jpUnquoted As Boolean
 Private m_jpBsNext As Long
 ' BiDiSocketCommunicator owns loopback WebSocket transport, RFC 6455 framing,
@@ -224,10 +224,10 @@ Private Declare PtrSafe Function WsApi_socket Lib "ws2_32.dll" Alias "socket" (B
 Private Declare PtrSafe Function WsApi_closesocket Lib "ws2_32.dll" Alias "closesocket" (ByVal s As LongPtr) As Long
 Private Declare PtrSafe Function WsApi_connectSocketIPv4 Lib "ws2_32.dll" Alias "connect" (ByVal s As LongPtr, ByRef socketAddress As WsSOCKADDR_IN, ByVal nameLength As Long) As Long
 Private Declare PtrSafe Function WsApi_connectSocketIPv6 Lib "ws2_32.dll" Alias "connect" (ByVal s As LongPtr, ByRef socketAddress As WsSOCKADDR_IN6, ByVal nameLength As Long) As Long
-Private Declare PtrSafe Function WsApi_sendSocket Lib "ws2_32.dll" Alias "send" (ByVal s As LongPtr, ByRef Buffer As Byte, ByVal bufferLength As Long, ByVal flags As Long) As Long
-Private Declare PtrSafe Function WsApi_recvSocket Lib "ws2_32.dll" Alias "recv" (ByVal s As LongPtr, ByRef Buffer As Byte, ByVal bufferLength As Long, ByVal flags As Long) As Long
+Private Declare PtrSafe Function WsApi_sendSocket Lib "ws2_32.dll" Alias "send" (ByVal s As LongPtr, ByRef buffer As Byte, ByVal bufferLength As Long, ByVal flags As Long) As Long
+Private Declare PtrSafe Function WsApi_recvSocket Lib "ws2_32.dll" Alias "recv" (ByVal s As LongPtr, ByRef buffer As Byte, ByVal bufferLength As Long, ByVal flags As Long) As Long
 Private Declare PtrSafe Function WsApi_ioctlsocket Lib "ws2_32.dll" Alias "ioctlsocket" (ByVal s As LongPtr, ByVal command As Long, ByRef argument As Long) As Long
-Private Declare PtrSafe Function WsApi_selectSocket Lib "ws2_32.dll" Alias "select" (ByVal ignored As Long, ByRef readSet As WsFD_SET, ByRef writeSet As WsFD_SET, ByRef exceptSet As WsFD_SET, ByRef TIMEOUT As WsTIMEVAL) As Long
+Private Declare PtrSafe Function WsApi_selectSocket Lib "ws2_32.dll" Alias "select" (ByVal ignored As Long, ByRef readSet As WsFD_SET, ByRef writeSet As WsFD_SET, ByRef exceptSet As WsFD_SET, ByRef timeout As WsTIMEVAL) As Long
 Private Declare PtrSafe Function WsApi_getsockopt Lib "ws2_32.dll" Alias "getsockopt" (ByVal s As LongPtr, ByVal level As Long, ByVal optionName As Long, ByRef optionValue As Long, ByRef optionLength As Long) As Long
 Private Declare PtrSafe Function WsApi_setsockopt Lib "ws2_32.dll" Alias "setsockopt" (ByVal s As LongPtr, ByVal level As Long, ByVal optionName As Long, ByRef optionValue As Long, ByVal optionLength As Long) As Long
 Private Declare PtrSafe Function WsApi_shutdownSocket Lib "ws2_32.dll" Alias "shutdown" (ByVal s As LongPtr, ByVal how As Long) As Long
@@ -276,7 +276,7 @@ Private Type WsSOCKADDR_IN6
 End Type
 
 Private Type WsFD_SET
-    count As Long
+    Count As Long
     sockets(0 To 63) As LongPtr
 End Type
 
@@ -597,10 +597,10 @@ Public Property Get EventBufferMaxCount() As Long
         EventBufferMaxCount = m_eventBufferMaxCount
     End If
 End Property
-Public Property Let EventBufferMaxCount(ByVal value As Long)
-    If value < EVENT_BUFFER_MAX_COUNT Then value = EVENT_BUFFER_MAX_COUNT
-    If value > EVENT_BUFFER_MAX_COUNT_CEILING Then value = EVENT_BUFFER_MAX_COUNT_CEILING
-    m_eventBufferMaxCount = value
+Public Property Let EventBufferMaxCount(ByVal Value As Long)
+    If Value < EVENT_BUFFER_MAX_COUNT Then Value = EVENT_BUFFER_MAX_COUNT
+    If Value > EVENT_BUFFER_MAX_COUNT_CEILING Then Value = EVENT_BUFFER_MAX_COUNT_CEILING
+    m_eventBufferMaxCount = Value
 End Property
 ' Byte cap of the asynchronous-event FIFO, measured by LenB of the retained strings (Collection
 ' and Variant overhead not included). Clamped to EVENT_BUFFER_MAX_BYTES..EVENT_BUFFER_MAX_BYTES_CEILING.
@@ -612,10 +612,10 @@ Public Property Get EventBufferMaxBytes() As Long
         EventBufferMaxBytes = m_eventBufferMaxBytes
     End If
 End Property
-Public Property Let EventBufferMaxBytes(ByVal value As Long)
-    If value < EVENT_BUFFER_MAX_BYTES Then value = EVENT_BUFFER_MAX_BYTES
-    If value > EVENT_BUFFER_MAX_BYTES_CEILING Then value = EVENT_BUFFER_MAX_BYTES_CEILING
-    m_eventBufferMaxBytes = value
+Public Property Let EventBufferMaxBytes(ByVal Value As Long)
+    If Value < EVENT_BUFFER_MAX_BYTES Then Value = EVENT_BUFFER_MAX_BYTES
+    If Value > EVENT_BUFFER_MAX_BYTES_CEILING Then Value = EVENT_BUFFER_MAX_BYTES_CEILING
+    m_eventBufferMaxBytes = Value
 End Property
 Public Property Get EventBufferBytes() As Long: EventBufferBytes = m_EventBufferBytes: End Property
 Public Property Get MaxEventBufferBytes() As Long: MaxEventBufferBytes = m_MaxEventBufferBytes: End Property
@@ -648,7 +648,7 @@ End Property
 ' observer health and does not include messages that have not yet reached this FIFO.
 Public Property Get EventQueueDepth() As Long
     If m_EventBuffer Is Nothing Then Exit Property
-    EventQueueDepth = m_EventBuffer.count
+    EventQueueDepth = m_EventBuffer.Count
 End Property
 Public Property Get DroppedLateResponsesCount() As Long: DroppedLateResponsesCount = m_DroppedLateResponsesCount: End Property
 Public Property Get DroppedParsedOversizeCount() As Long: DroppedParsedOversizeCount = m_DroppedParsedOversizeCount: End Property
@@ -752,7 +752,7 @@ Public Function Connect(ByVal wsUrl As String, ByVal localPort As Long) As Boole
     m_RegExp.pattern = "^ws://(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:/|$)"
     m_RegExp.IgnoreCase = True
 
-    If Not m_RegExp.Test(wsUrl) Then
+    If Not m_RegExp.test(wsUrl) Then
         trace "[Security] Blocked: endpoint must be a ws:// loopback URL " & _
               "using localhost, 127.0.0.1, or [::1].", True
         SetState StateError
@@ -1191,7 +1191,7 @@ End Sub
 '   States: armed -> sent -> answered | protocol-error; send-failed; auto-handled (the browser's
 '   handler was not ignore, so the dialog was already closed: nothing sent); disarmed (unused);
 '   cleared (the connection ended while armed or waiting for the reply).
-Public Sub ArmUserPromptAnswer(ByVal accept As Boolean, _
+Public Sub ArmUserPromptAnswer(ByVal Accept As Boolean, _
                                ByVal contextId As String, _
                                Optional ByVal userText As String = vbNullString, _
                                Optional ByVal frameContextIds As String = vbNullString)
@@ -1199,7 +1199,7 @@ Public Sub ArmUserPromptAnswer(ByVal accept As Boolean, _
         Err.Raise 5, "BiDiSocket", "ArmUserPromptAnswer requires the target context id."
     End If
     m_promptArmActive = False
-    m_promptArmAccept = accept
+    m_promptArmAccept = Accept
     m_promptArmUserText = userText
     m_promptArmContextId = contextId
     m_promptArmFrameIds = frameContextIds
@@ -1564,7 +1564,7 @@ End Sub
 
 Private Function WsDeferredTextQueueDepth() As Long
     If m_ws_deferredTextQueue Is Nothing Then Exit Function
-    WsDeferredTextQueueDepth = m_ws_deferredTextQueue.count
+    WsDeferredTextQueueDepth = m_ws_deferredTextQueue.Count
 End Function
 Private Sub SalvageDeferredMessagesAfterTransportFailure(ByVal reason As String)
     ' Only COMPLETE text messages reach the deferred queue. Move them into the upper event FIFO
@@ -1757,7 +1757,7 @@ End Sub
 
 Private Sub DropOldestBufferedEvent()
     If m_EventBuffer Is Nothing Then Exit Sub
-    If m_EventBuffer.count = 0 Then Exit Sub
+    If m_EventBuffer.Count = 0 Then Exit Sub
 
     Dim entry As Variant
     Dim dropped As String
@@ -1795,13 +1795,13 @@ Private Sub EnqueueEventBounded(ByVal msg As String)
     If m_EventBuffer Is Nothing Then ResetEventBuffer
 
     Dim maxCount As Long: maxCount = EventBufferMaxCount
-    Do While m_EventBuffer.count >= maxCount Or _
+    Do While m_EventBuffer.Count >= maxCount Or _
              m_EventBufferBytes > (maxBytes - msgBytes)
-        If m_EventBuffer.count = 0 Then
+        If m_EventBuffer.Count = 0 Then
             m_EventBufferBytes = 0
             Exit Do
         End If
-        If m_EventBuffer.count < maxCount Then IncrementLossCounter m_FifoOverflowByBytesCount
+        If m_EventBuffer.Count < maxCount Then IncrementLossCounter m_FifoOverflowByBytesCount
         DropOldestBufferedEvent
     Loop
 
@@ -1812,7 +1812,7 @@ End Sub
 
 Private Function TryDequeueBufferedEvent(ByRef msg As String) As Boolean
     If m_EventBuffer Is Nothing Then Exit Function
-    If m_EventBuffer.count = 0 Then
+    If m_EventBuffer.Count = 0 Then
         m_EventBufferBytes = 0
         Exit Function
     End If
@@ -1992,7 +1992,7 @@ Public Function SendAndReceive(ByVal jsonMessage As String, Optional ByVal waitT
     Dim msg As String, inId As String
     Dim cmdId As String
     
-    On Error GoTo CleanUp
+    On Error GoTo cleanup
 
     ' Validate before recovery or any transport work: an invalid public call must fail
     ' without changing connection state.
@@ -2107,7 +2107,7 @@ Public Function SendAndReceive(ByVal jsonMessage As String, Optional ByVal waitT
                 Case IncomingClass_MatchingCommandResponse
                     SendAndReceive = msg
                     succeeded = True
-                    GoTo CleanUp
+                    GoTo cleanup
 
                 Case IncomingClass_ReservedSystemResponse
                     ProcessReservedSystemResponse inId, msg, False
@@ -2148,7 +2148,7 @@ Public Function SendAndReceive(ByVal jsonMessage As String, Optional ByVal waitT
         If Len(msg) = 0 Then YieldExecution 5, False
     Loop
 
-CleanUp:
+cleanup:
     Dim savedErrNum As Long: savedErrNum = Err.Number
     Dim savedErrDesc As String: savedErrDesc = Err.description
     Dim savedErrSrc As String: savedErrSrc = Err.source
@@ -2794,9 +2794,9 @@ Private Function JpObject(ByRef s As String, ByRef b() As Byte, ByVal n As Long,
         JpSkip b, n, j
         c = JpCh(b, n, j)
         If c = 91 Or c = 123 Then
-            Set d.item(key) = JpValue(s, b, n, i)
+            Set d.Item(key) = JpValue(s, b, n, i)
         Else
-            d.item(key) = JpValue(s, b, n, i)
+            d.Item(key) = JpValue(s, b, n, i)
         End If
     Loop
 End Function
@@ -3458,7 +3458,7 @@ Public Sub ClearInternalErrorCounter()
     m_consecutiveInternalErrors = 0
 End Sub
 
-Private Function ExtractHost(ByVal url As String) As String
+Private Function ExtractHost(ByVal Url As String) As String
     Dim startPos As Long
     Dim relPos As Long
     Dim authEnd As Long
@@ -3470,11 +3470,11 @@ Private Function ExtractHost(ByVal url As String) As String
     Dim authority As String
     Dim hostPart As String
 
-    url = Trim$(url)
-    If url = "" Then Exit Function
+    Url = Trim$(Url)
+    If Url = "" Then Exit Function
 
-    startPos = InStr(1, url, "://", vbTextCompare)
-    relPos = InStr(1, url, "//")
+    startPos = InStr(1, Url, "://", vbTextCompare)
+    relPos = InStr(1, Url, "//")
 
     If startPos > 0 Then
         startPos = startPos + 3
@@ -3484,17 +3484,17 @@ Private Function ExtractHost(ByVal url As String) As String
         startPos = 1
     End If
 
-    authEnd = InStr(startPos, url, "/")
+    authEnd = InStr(startPos, Url, "/")
     
-    qPos = InStr(startPos, url, "?")
+    qPos = InStr(startPos, Url, "?")
     If qPos > 0 And (authEnd = 0 Or qPos < authEnd) Then authEnd = qPos
     
-    fPos = InStr(startPos, url, "#")
+    fPos = InStr(startPos, Url, "#")
     If fPos > 0 And (authEnd = 0 Or fPos < authEnd) Then authEnd = fPos
     
-    If authEnd = 0 Then authEnd = Len(url) + 1
+    If authEnd = 0 Then authEnd = Len(Url) + 1
     
-    authority = Mid$(url, startPos, authEnd - startPos)
+    authority = Mid$(Url, startPos, authEnd - startPos)
     If authority = "" Then Exit Function
     
     atPos = InStrRev(authority, "@")
@@ -3519,16 +3519,16 @@ Private Function ExtractHost(ByVal url As String) As String
     If hostPart <> "" Then ExtractHost = LCase$(hostPart)
 End Function
 
-Public Function ExtractOrigin(ByVal url As String) As String
-    If Len(url) = 0 Then Exit Function
-    Dim schemeEnd As Long: schemeEnd = InStr(1, url, "://", vbTextCompare)
+Public Function ExtractOrigin(ByVal Url As String) As String
+    If Len(Url) = 0 Then Exit Function
+    Dim schemeEnd As Long: schemeEnd = InStr(1, Url, "://", vbTextCompare)
     If schemeEnd = 0 Then Exit Function
     Dim authStart As Long: authStart = schemeEnd + 3
-    Dim pathStart As Long: pathStart = InStr(authStart, url, "/")
+    Dim pathStart As Long: pathStart = InStr(authStart, Url, "/")
     If pathStart = 0 Then
-        ExtractOrigin = LCase$(url)
+        ExtractOrigin = LCase$(Url)
     Else
-        ExtractOrigin = LCase$(Left$(url, pathStart - 1))
+        ExtractOrigin = LCase$(Left$(Url, pathStart - 1))
     End If
 End Function
 
@@ -3654,10 +3654,10 @@ Private Property Get WsMaxIncomingSize() As Long
     WsMaxIncomingSize = m_ws_maxIncomingSize
 End Property
 
-Private Property Let WsMaxIncomingSize(ByVal value As Long)
-    If value < MAX_MSG_SIZE Then value = MAX_MSG_SIZE
-    If value > MAX_CONFIGURED_INCOMING_SIZE Then value = MAX_CONFIGURED_INCOMING_SIZE
-    m_ws_maxIncomingSize = value
+Private Property Let WsMaxIncomingSize(ByVal Value As Long)
+    If Value < MAX_MSG_SIZE Then Value = MAX_MSG_SIZE
+    If Value > MAX_CONFIGURED_INCOMING_SIZE Then Value = MAX_CONFIGURED_INCOMING_SIZE
+    m_ws_maxIncomingSize = Value
 End Property
 
 Private Property Get WsHasPendingOutput() As Boolean
@@ -3927,10 +3927,10 @@ Private Function WsEnqueueDeferredText(ByVal message As String) As Boolean
         Exit Function
     End If
 
-    If m_ws_deferredTextQueue.count >= DEFERRED_TEXT_QUEUE_MAX_COUNT Then
+    If m_ws_deferredTextQueue.Count >= DEFERRED_TEXT_QUEUE_MAX_COUNT Then
         WsSetFailure 9222, _
             "Deferred text queue count limit exceeded. Count=" & _
-            CStr(m_ws_deferredTextQueue.count) & "; MaxCount=" & _
+            CStr(m_ws_deferredTextQueue.Count) & "; MaxCount=" & _
             CStr(DEFERRED_TEXT_QUEUE_MAX_COUNT) & "."
         Exit Function
     End If
@@ -3938,7 +3938,7 @@ Private Function WsEnqueueDeferredText(ByVal message As String) As Boolean
     ' Keep 32 MiB as the normal decoded backlog target. A single configured-max message may
     ' legitimately exceed that target after UTF-16 expansion; allow it only when the queue is empty.
     If storageBytes > DEFERRED_TEXT_QUEUE_TARGET_BYTES Then
-        If m_ws_deferredTextQueue.count <> 0 Or m_ws_deferredTextQueueBytes <> 0 Then
+        If m_ws_deferredTextQueue.Count <> 0 Or m_ws_deferredTextQueueBytes <> 0 Then
             WsSetFailure 9222, _
                 "Deferred text queue retention target exceeded by a large single message while backlog exists. " & _
                 "RetainedLenB=" & CStr(m_ws_deferredTextQueueBytes) & _
@@ -3949,13 +3949,13 @@ Private Function WsEnqueueDeferredText(ByVal message As String) As Boolean
     ElseIf m_ws_deferredTextQueueBytes > (DEFERRED_TEXT_QUEUE_TARGET_BYTES - storageBytes) Then
         WsSetFailure 9222, _
             "Deferred text queue retention limit exceeded. Count=" & _
-            CStr(m_ws_deferredTextQueue.count) & "; RetainedLenB=" & _
+            CStr(m_ws_deferredTextQueue.Count) & "; RetainedLenB=" & _
             CStr(m_ws_deferredTextQueueBytes) & "; IncomingLenB=" & CStr(storageBytes) & _
             "; TargetLenB=" & CStr(DEFERRED_TEXT_QUEUE_TARGET_BYTES) & "."
         Exit Function
     End If
 
-    m_ws_deferredTextQueue.Add item:=message
+    m_ws_deferredTextQueue.Add Item:=message
     m_ws_deferredTextQueueBytes = m_ws_deferredTextQueueBytes + storageBytes
 
     WsEnqueueDeferredText = True
@@ -3972,7 +3972,7 @@ Private Function WsTryDequeueText(ByRef message As String) As Boolean
         Exit Function
     End If
 
-    If m_ws_deferredTextQueue.count = 0 Then
+    If m_ws_deferredTextQueue.Count = 0 Then
         If m_ws_deferredTextQueueBytes <> 0 Then
             WsSetFailure 9218, "Deferred text queue byte accounting is inconsistent."
         End If
@@ -4107,12 +4107,12 @@ Private Function WsWaitForSocketActivity(ByVal maxWaitMs As Long) As Boolean
 
     If maxWaitMs < 1 Then maxWaitMs = 1
 
-    readSet.count = 1
+    readSet.Count = 1
     readSet.sockets(0) = m_ws_socket
-    exceptSet.count = 1
+    exceptSet.Count = 1
     exceptSet.sockets(0) = m_ws_socket
     If WsHasPendingSend Then
-        writeSet.count = 1
+        writeSet.Count = 1
         writeSet.sockets(0) = m_ws_socket
     End If
 
@@ -4131,15 +4131,15 @@ Private Sub WsPumpConnect()
     Dim readSet As WsFD_SET
     Dim writeSet As WsFD_SET
     Dim exceptSet As WsFD_SET
-    Dim TIMEOUT As WsTIMEVAL
+    Dim timeout As WsTIMEVAL
 
-    writeSet.count = 1
+    writeSet.Count = 1
     writeSet.sockets(0) = m_ws_socket
-    exceptSet.count = 1
+    exceptSet.Count = 1
     exceptSet.sockets(0) = m_ws_socket
 
     Dim ready As Long
-    ready = WsApi_selectSocket(0, readSet, writeSet, exceptSet, TIMEOUT)
+    ready = WsApi_selectSocket(0, readSet, writeSet, exceptSet, timeout)
     If ready = WS_SOCKET_ERROR Then
         WsSetFailure WsApi_WSAGetLastError(), "select failed during connect."
         Exit Sub
@@ -4414,7 +4414,7 @@ Private Function WsTrySha1(ByRef inputBytes() As Byte, _
         failureText = _
             "BCryptOpenAlgorithmProvider NTSTATUS=0x" & _
             Right$("00000000" & Hex$(status), 8)
-        GoTo CleanUp
+        GoTo cleanup
     End If
 
     Dim objectProperty As String
@@ -4431,7 +4431,7 @@ Private Function WsTrySha1(ByRef inputBytes() As Byte, _
         failureText = _
             "ObjectLength query NTSTATUS=0x" & _
             Right$("00000000" & Hex$(status), 8)
-        GoTo CleanUp
+        GoTo cleanup
     End If
 
     Dim hashProperty As String
@@ -4448,7 +4448,7 @@ Private Function WsTrySha1(ByRef inputBytes() As Byte, _
         failureText = _
             "HashDigestLength query NTSTATUS=0x" & _
             Right$("00000000" & Hex$(status), 8)
-        GoTo CleanUp
+        GoTo cleanup
     End If
 
     Dim hashObject() As Byte
@@ -4463,7 +4463,7 @@ Private Function WsTrySha1(ByRef inputBytes() As Byte, _
         failureText = _
             "BCryptCreateHash NTSTATUS=0x" & _
             Right$("00000000" & Hex$(status), 8)
-        GoTo CleanUp
+        GoTo cleanup
     End If
 
     Dim inputLength As Long
@@ -4471,7 +4471,7 @@ Private Function WsTrySha1(ByRef inputBytes() As Byte, _
 
     If inputLength <= 0 Then
         failureText = "SHA-1 input is empty"
-        GoTo CleanUp
+        GoTo cleanup
     End If
 
     status = WsApi_BCryptHashData( _
@@ -4481,7 +4481,7 @@ Private Function WsTrySha1(ByRef inputBytes() As Byte, _
         failureText = _
             "BCryptHashData NTSTATUS=0x" & _
             Right$("00000000" & Hex$(status), 8)
-        GoTo CleanUp
+        GoTo cleanup
     End If
 
     status = WsApi_BCryptFinishHash( _
@@ -4491,12 +4491,12 @@ Private Function WsTrySha1(ByRef inputBytes() As Byte, _
         failureText = _
             "BCryptFinishHash NTSTATUS=0x" & _
             Right$("00000000" & Hex$(status), 8)
-        GoTo CleanUp
+        GoTo cleanup
     End If
 
     Completed = True
 
-CleanUp:
+cleanup:
     On Error Resume Next
 
     If hashHandle <> 0 Then
@@ -4518,10 +4518,10 @@ Private Function WsBase64EncodeBytes(ByRef bytes() As Byte) As String
     Const alphabet As String = _
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
-    Dim count As Long
-    count = WsByteArrayLength(bytes)
+    Dim Count As Long
+    Count = WsByteArrayLength(bytes)
 
-    If count <= 0 Then
+    If Count <= 0 Then
         WsBase64EncodeBytes = vbNullString
         Exit Function
     End If
@@ -4529,14 +4529,14 @@ Private Function WsBase64EncodeBytes(ByRef bytes() As Byte) As String
     Dim result As String
     Dim index As Long
 
-    Do While index < count
+    Do While index < Count
         Dim byte0 As Long
         Dim byte1 As Long
         Dim byte2 As Long
         Dim remaining As Long
 
         byte0 = bytes(index)
-        remaining = count - index
+        remaining = Count - index
 
         If remaining > 1 Then
             byte1 = bytes(index + 1)
@@ -4664,13 +4664,13 @@ Private Function WsCanFastDrainDiscardedPayload() As Boolean
 End Function
 
 Private Sub WsEnsureFastDiscardBuffer()
-    On Error GoTo Failed
+    On Error GoTo failed
 
     If WsByteArrayCapacity(m_ws_fastDiscardBuffer) >= WS_FAST_DISCARD_CHUNK_SIZE Then Exit Sub
     ReDim m_ws_fastDiscardBuffer(0 To WS_FAST_DISCARD_CHUNK_SIZE - 1)
     Exit Sub
 
-Failed:
+failed:
     WsSetFailure 9241, "Unable to allocate fast-discard receive buffer."
 End Sub
 
@@ -5177,34 +5177,34 @@ Private Sub WsPrepareFramePayload(ByVal payloadLength As Long)
 
     m_ws_frameState = WsFrameReadPayload
 End Sub
-Private Sub WsConsumeControlPayload(ByVal count As Long)
-    If count <= 0 Then Exit Sub
+Private Sub WsConsumeControlPayload(ByVal Count As Long)
+    If Count <= 0 Then Exit Sub
 
-    WsEnsureControlCapacity m_ws_controlCount + count
+    WsEnsureControlCapacity m_ws_controlCount + Count
 
     Dim i As Long
-    For i = 0 To count - 1
+    For i = 0 To Count - 1
         m_ws_controlPayload(m_ws_controlCount + i) = CByte(WsPeekRawByte(i))
     Next
 
-    m_ws_controlCount = m_ws_controlCount + count
-    WsConsumeRaw count
+    m_ws_controlCount = m_ws_controlCount + Count
+    WsConsumeRaw Count
 End Sub
 
-Private Sub WsAppendFragmentPayload(ByVal count As Long)
-    If count <= 0 Then Exit Sub
+Private Sub WsAppendFragmentPayload(ByVal Count As Long)
+    If Count <= 0 Then Exit Sub
 
-    If WsByteArrayCapacity(m_ws_messageBuffer) < (m_ws_messageCount + count) Then
+    If WsByteArrayCapacity(m_ws_messageBuffer) < (m_ws_messageCount + Count) Then
         WsSetFailure 9219, "Fragmented text accumulator capacity is insufficient."
         Exit Sub
     End If
 
     Dim i As Long
-    For i = 0 To count - 1
+    For i = 0 To Count - 1
         m_ws_messageBuffer(m_ws_messageCount + i) = CByte(WsPeekRawByte(i))
     Next
 
-    m_ws_messageCount = m_ws_messageCount + count
+    m_ws_messageCount = m_ws_messageCount + Count
 
     If m_ws_fragmentReservationDeferred Then
         WsExtendDiagnosticPrefixFromMessageBuffer
@@ -5212,7 +5212,7 @@ Private Sub WsAppendFragmentPayload(ByVal count As Long)
 
         If m_ws_messageIdentityResolved Then
             Dim remainingAfterThisCopy As Long
-            remainingAfterThisCopy = m_ws_framePayloadRemaining - count
+            remainingAfterThisCopy = m_ws_framePayloadRemaining - Count
             If remainingAfterThisCopy < 0 Then remainingAfterThisCopy = 0
 
             Dim plannedBytes As Double
@@ -5314,16 +5314,16 @@ Private Function WsDecodeSafePayloadLength(ByRef bytes() As Byte) As Double
         Exit Function
     End If
 
-    Dim value As Double
-    value = CDbl(bytes(4)) * 16777216# + _
+    Dim Value As Double
+    Value = CDbl(bytes(4)) * 16777216# + _
             CDbl(bytes(5)) * 65536# + _
             CDbl(bytes(6)) * 256# + _
             CDbl(bytes(7))
 
-    If value > 2147483647# Then
+    If Value > 2147483647# Then
         WsDecodeSafePayloadLength = -1
     Else
-        WsDecodeSafePayloadLength = value
+        WsDecodeSafePayloadLength = Value
     End If
 End Function
 
@@ -5410,15 +5410,15 @@ End Sub
 
 Private Function WsTryDecodePingSequence(ByRef payload() As Byte, _
                                        ByRef sequence As Long) As Boolean
-    Dim value As Double
-    value = CDbl(payload(0)) * 16777216# + _
+    Dim Value As Double
+    Value = CDbl(payload(0)) * 16777216# + _
             CDbl(payload(1)) * 65536# + _
             CDbl(payload(2)) * 256# + _
             CDbl(payload(3))
 
-    If value > 2147483647# Then Exit Function
+    If Value > 2147483647# Then Exit Function
 
-    sequence = CLng(value)
+    sequence = CLng(Value)
     WsTryDecodePingSequence = True
 End Function
 
@@ -5503,19 +5503,19 @@ Private Function WsGenerateMaskKey(ByRef mask() As Byte) As Boolean
     WsGenerateMaskKey = True
 End Function
 Private Sub WsEnqueueSendBytes(ByRef bytes() As Byte)
-    Dim value As Variant
-    value = bytes
-    m_ws_sendQueue.Add value
+    Dim Value As Variant
+    Value = bytes
+    m_ws_sendQueue.Add Value
 End Sub
 
 Private Function WsLoadNextSendBuffer() As Boolean
-    If m_ws_sendQueue.count = 0 Then Exit Function
+    If m_ws_sendQueue.Count = 0 Then Exit Function
 
-    Dim value As Variant
-    value = m_ws_sendQueue(1)
+    Dim Value As Variant
+    Value = m_ws_sendQueue(1)
     m_ws_sendQueue.Remove 1
 
-    m_ws_sendCurrent = value
+    m_ws_sendCurrent = Value
     m_ws_sendCurrentCount = WsByteArrayLength(m_ws_sendCurrent)
     m_ws_sendOffset = 0
 
@@ -5523,7 +5523,7 @@ Private Function WsLoadNextSendBuffer() As Boolean
 End Function
 
 Private Property Get WsHasPendingSend() As Boolean
-    WsHasPendingSend = (m_ws_sendCurrentCount > 0 Or m_ws_sendQueue.count > 0)
+    WsHasPendingSend = (m_ws_sendCurrentCount > 0 Or m_ws_sendQueue.Count > 0)
 End Property
 
 Private Sub WsClearCurrentSendBuffer()
@@ -5643,8 +5643,8 @@ Private Function WsPeekRawByte(ByVal offset As Long) As Long
     WsPeekRawByte = m_ws_rawBuffer(m_ws_rawReadPos + offset)
 End Function
 
-Private Sub WsConsumeRaw(ByVal count As Long)
-    m_ws_rawReadPos = m_ws_rawReadPos + count
+Private Sub WsConsumeRaw(ByVal Count As Long)
+    m_ws_rawReadPos = m_ws_rawReadPos + Count
     WsNormalizeRawPositions
 End Sub
 
@@ -5668,12 +5668,12 @@ Private Function WsFindHttpHeaderEnd() As Long
     Next
 End Function
 
-Private Function WsReadAsciiFromRaw(ByVal count As Long) As String
+Private Function WsReadAsciiFromRaw(ByVal Count As Long) As String
     Dim text As String
     Dim i As Long
 
-    text = String$(count, vbNullChar)
-    For i = 0 To count - 1
+    text = String$(Count, vbNullChar)
+    For i = 0 To Count - 1
         Mid$(text, i + 1, 1) = ChrW$(m_ws_rawBuffer(m_ws_rawReadPos + i))
     Next
 
@@ -5699,13 +5699,13 @@ Private Sub WsBeginMessageDiagnostics()
     m_ws_messageDiagnosticPrefixCount = 0
 End Sub
 
-Private Sub WsCaptureMessageDiagnosticPrefix(ByVal count As Long)
-    If count <= 0 Then Exit Sub
+Private Sub WsCaptureMessageDiagnosticPrefix(ByVal Count As Long)
+    If Count <= 0 Then Exit Sub
 
     Dim available As Long
     available = OVERSIZED_DIAGNOSTIC_PREFIX_BYTES - m_ws_messageDiagnosticPrefixCount
     If available <= 0 Then Exit Sub
-    If count < available Then available = count
+    If Count < available Then available = Count
 
     Dim i As Long
     For i = 0 To available - 1
@@ -6129,9 +6129,9 @@ Private Function WsIsSafeAsciiRequestTarget(ByVal target As String) As Boolean
     WsIsSafeAsciiRequestTarget = True
 End Function
 
-Private Function WsHostToNetworkShort(ByVal value As Long) As Integer
+Private Function WsHostToNetworkShort(ByVal Value As Long) As Integer
     Dim swapped As Long
-    swapped = ((value And &HFF&) * &H100&) Or ((value \ &H100&) And &HFF&)
+    swapped = ((Value And &HFF&) * &H100&) Or ((Value \ &H100&) And &HFF&)
 
     If swapped > 32767 Then swapped = swapped - 65536
     WsHostToNetworkShort = CInt(swapped)
@@ -6139,19 +6139,19 @@ End Function
 
 Private Function WsEncodeAscii(ByVal text As String) As Byte()
     Dim result() As Byte
-    Dim count As Long
-    count = Len(text)
+    Dim Count As Long
+    Count = Len(text)
 
-    If count = 0 Then
+    If Count = 0 Then
         WsEncodeAscii = result
         Exit Function
     End If
 
-    ReDim result(0 To count - 1)
+    ReDim result(0 To Count - 1)
 
     Dim i As Long
     Dim codePoint As Long
-    For i = 1 To count
+    For i = 1 To Count
         codePoint = AscW(Mid$(text, i, 1))
         If codePoint < 0 Then codePoint = codePoint + 65536
         If codePoint > 127 Then
