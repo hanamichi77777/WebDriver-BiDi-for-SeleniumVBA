@@ -11,7 +11,7 @@ Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
 ' MIT License / Copyright (c) hanamichi77777
-Private Const BIDI_WRAPPER_VERSION As String = "8.4"
+Private Const BIDI_WRAPPER_VERSION As String = "8.5"
 '
 ' BiDiCommandWrapper owns command policy, recovery and SPA synchronization;
 ' BiDiSocketCommunicator owns transport and request IDs.
@@ -227,7 +227,7 @@ Private Const POST_SCRIPT_ID As Long = 2
 
 Private Const DEFAULT_IGNORE_SELECTORS As String = "script, link, input[type='hidden'], .vba-ignore, #vba-bidi-hud, [id^='sizzle']"
 Private Const DEFAULT_IGNORE_NETWORK As String = "google-analytics, doubleclick, /collect, /beacon, .woff2, favicon.ico"
-Private Const USER_ACTION_SCRIPT_VERSION As Long = 13 ' v13: treeitem, switch, slider and other ARIA widget roles count as actionable; observer exposes getSeq for the end-of-recording sequence check; v12: sibling=k/n for id-less elements with same-tag siblings; non-breaking spaces in text= kept as \u00a0; v11: select change inside Shadow DOM and label activation no longer add duplicate click lines, and a click on an icon/span inside a button or link no longer adds a focusin line; v10: rehook(keep) keeps pointer pairing for popup ensure; v9: non-rendered text excluded, actionable=(none)
+Private Const USER_ACTION_SCRIPT_VERSION As Long = 14 ' v14: captureFrameDomActivity (default True, needs captureUserActions) pushes coalesced DOM mutations from iframe documents as [SPA-ACT-FRAME], following Shadow Roots (Unlocker hook); v13: treeitem, switch, slider and other ARIA widget roles count as actionable; observer exposes getSeq for the end-of-recording sequence check; v12: sibling=k/n for id-less elements with same-tag siblings; non-breaking spaces in text= kept as \u00a0; v11: select change inside Shadow DOM and label activation no longer add duplicate click lines, and a click on an icon/span inside a button or link no longer adds a focusin line; v10: rehook(keep) keeps pointer pairing for popup ensure; v9: non-rendered text excluded, actionable=(none)
 Private Const SPA_PROBE_VERSION As Long = 48 ' Internal probe generation/quiet/filter/health-diagnostic/observation-start/overflow contract
 Private m_userIgnoreSelectors As Collection
 Private m_userIgnoreNetworkPatterns As Collection
@@ -344,6 +344,9 @@ Private m_userActionInstallCount As Long
 Private m_userActionTopReadyCount As Long
 Private m_userActionMissingRealm As Long
 Private m_userActionParseErrors As Long
+Private m_captureFrameDom As Boolean           ' StartDiscoveryLog captureFrameDomActivity (default True; effective only with captureUserActions, like capturePopupActions)
+Private m_frameDomPushCount As Long            ' [SPA-ACT-FRAME] lines logged
+Private m_frameDomUnscopedDropped As Long      ' frame DOM pushes discarded before their context scope was resolved
 Private m_userActionCleanupWarnings As Long
 ' Popup/new-tab action capture (StartDiscoveryLog capturePopupActions, default True; needs captureUserActions).
 ' The observer preload is registered for ALL contexts; scope is enforced on receipt:
@@ -7756,6 +7759,7 @@ Private Sub ResetSessionBoundaryState()
     ClearDiscoveryNavPause
     ClearDiscoveryPromptPause
     m_captureUserActions = False
+    m_captureFrameDom = False
     ResetPopupActionScopeState
     m_actionSessionToken = vbNullString
     m_discoveryStopTabContextId = vbNullString
@@ -10675,7 +10679,8 @@ Public Sub StartDiscoveryLog(Optional ByVal excludeImagesAndCss As Boolean = Tru
                              Optional ByVal captureRequestBodies As Boolean = False, _
                              Optional ByVal excludeScripts As Boolean = True, _
                              Optional ByVal captureUserActions As Boolean = False, _
-                             Optional ByVal capturePopupActions As Boolean = True)
+                             Optional ByVal capturePopupActions As Boolean = True, _
+                             Optional ByVal captureFrameDomActivity As Boolean = True)
     ' Stage all recorder-owned objects and scalars locally. No live recorder state is changed
     ' until session.subscribe succeeds, so a failed start leaves an existing recorder intact
     ' and never creates a half-enabled new recorder.
@@ -10911,6 +10916,10 @@ Public Sub StartDiscoveryLog(Optional ByVal excludeImagesAndCss As Boolean = Tru
     Set m_userActionPendingRebind = New Dictionary
     ResetPopupActionScopeState
     m_capturePopupActions = captureUserActions And capturePopupActions
+    ' Frame DOM activity rides on the user-action preload, so it needs captureUserActions:=True.
+    m_captureFrameDom = captureUserActions And captureFrameDomActivity
+    m_frameDomPushCount = 0
+    m_frameDomUnscopedDropped = 0
     If m_capturePopupActions Then
         Set m_popupScopeAllowed = New Dictionary
         Set m_popupScopeRejected = New Dictionary
@@ -10961,6 +10970,7 @@ Public Sub StartDiscoveryLog(Optional ByVal excludeImagesAndCss As Boolean = Tru
                 ", Filter Scripts: " & excludeScripts & _
                 ", DOM Activity: " & captureDomActivity & _
                 ", User Actions: " & captureUserActions & _
+                ", Frame DOM: " & m_captureFrameDom & _
                 ", Response Bodies: " & IIf(m_bodyCaptureActive, "On", IIf(captureResponseBodies, "Unavailable", "Off")) & _
                 ", Request Bodies: " & IIf(m_requestBodyCaptureActive, "On", IIf(captureRequestBodies, "Unavailable", "Off")) & ")"
     Exit Sub
@@ -11070,6 +11080,7 @@ Public Sub StopAndSaveDiscoveryLog(Optional ByVal filePath As String = ".\discov
         ClearDiscoveryNavPause
         ClearDiscoveryPromptPause
         m_captureUserActions = False
+        m_captureFrameDom = False
         ResetPopupActionScopeState
         m_actionSessionToken = vbNullString
         ResetDiscoveryBodyRunState
@@ -11109,6 +11120,7 @@ Public Sub StopAndSaveDiscoveryLog(Optional ByVal filePath As String = ".\discov
                       " | manualDomCapture=" & m_discoveryDomCaptureEnabled & _
                       " | manualUserActions=" & m_captureUserActions & _
                       " | userActionScript=" & USER_ACTION_SCRIPT_VERSION & _
+                      IIf(m_captureFrameDom, " | frameDomActivity=True", "") & _
                       IIf(m_capturePopupActions, " | popupActions=True", "") & _
                       " | downloadEvents=" & DiscoveryDownloadEventsStatus() & _
                       " | promptEvents=" & IIf(m_recPromptEventsAvailable, "on", "unavailable") & _
@@ -11180,7 +11192,11 @@ Public Sub StopAndSaveDiscoveryLog(Optional ByVal filePath As String = ".\discov
                 stm.writeText "LEGEND | popupActions=True: the action observer is registered for ALL browsing contexts, but a [USER-ACTION] is logged only from the recorder top context, its descendant frames, and top-level contexts whose BiDi originalOpener (or parent frame) is already in scope. [USER-ACTION-SCOPE] status=added marks such a popup/tab with its opener ctx and first URL; use it to switch browsing context during replay (the popup is a separate top-level context, not a frame). Pushes from unrelated tabs and the STOP tab are discarded without logging their content; counts appear in [USER-ACTION-SCOPE-STATS]." & vbCrLf
                 stm.writeText "LEGEND | [USER-ACTION-SCOPE] status=ensured means the observer was re-attached or installed shortly (about 100-300 ms) after that popup's domContentLoaded (needed for window.open('') + document.write popups, and for same-origin window.open(url) popups whose initial about:blank realm is reused: their only READY shows frameUrl=[non-http-url]); actions made before it may be missing; ensure-failed means it could not be attached." & vbCrLf
                 stm.writeText "LEGEND | [CONTEXT-ROUTE] route=realm means a tab opened by the page (BiDi originalOpener set) gave no reply to context-targeted commands while its window realm answered (seen on Edge). Element lookup and script calls for that tab then go to its window realm; UseTrustedClick=True, native keys and file selection are unavailable there and raise an error. route=context with reason=slow-but-not-realm-only means the tab was only slow and keeps the normal route. The verdict is renewed after each navigation of that tab." & vbCrLf
-                stm.writeText "LEGEND | scopeDeferred=true marks an action held until its context's scope was resolved; its [t] and at= are the original receipt times, so it may physically appear after later lines (order by [t]). [SPA-ACT] DOM sampling still covers only the recorder top context; network lines from popups carry ctx=other:." & vbCrLf
+                stm.writeText "LEGEND | scopeDeferred=true marks an action held until its context's scope was resolved; its [t] and at= are the original receipt times, so it may physically appear after later lines (order by [t]). [SPA-ACT] DOM sampling still covers only the recorder top context's own document (not its iframes, not popups); network lines from popups carry ctx=other:." & vbCrLf
+            End If
+            stm.writeText "LEGEND | [SPA-ACT] is polled from the recorder top document only. DOM changes inside iframes (same-origin included) never appear in [SPA-ACT]; an iframe action followed by no [SPA-ACT] is NOT evidence that the frame did not change." & vbCrLf
+            If m_captureFrameDom Then
+                stm.writeText "LEGEND | [SPA-ACT-FRAME] (frameDomActivity=True) = a DOM mutation burst inside an in-scope iframe document, pushed by that frame's user-action observer (event-based, not polled) and NOT used for idle consensus or render evidence. Coalesced per about 300 ms; at most 50 distinct entries per line (dropped=n beyond); at most 600 lines per frame document. XPaths are relative to that frame's own document (switch to its ctx before using them); inside a Shadow Root they are relative to that root, as in [SPA-ACT]; a change to the root's own children is shown as DOM:<host path>::shadow-root. Shadow Roots are followed when found on inserted elements and, while the Shadow DOM Unlocker is enabled, as soon as attachShadow creates them. Pushes from a frame whose scope was not yet resolved are discarded and counted in [FRAME-DOM-STATS] unscopedDropped." & vbCrLf
             End If
         End If
         If m_discoveryStopTabUsed Then
@@ -11396,6 +11412,7 @@ Public Sub StopAndSaveDiscoveryLog(Optional ByVal filePath As String = ".\discov
     ClearDiscoveryNavPause
     ClearDiscoveryPromptPause
     m_captureUserActions = False
+    m_captureFrameDom = False
     ResetPopupActionScopeState
     m_actionSessionToken = vbNullString
     Set m_userActionReadyRealmByContext = Nothing
@@ -11455,6 +11472,7 @@ StopFailedCleanup:
     ClearDiscoveryNavPause
     ClearDiscoveryPromptPause
     m_captureUserActions = False
+    m_captureFrameDom = False
     ResetPopupActionScopeState
     m_actionSessionToken = vbNullString
     Set m_userActionReadyRealmByContext = Nothing
@@ -17162,6 +17180,40 @@ Private Sub StartDiscoveryUserActionPreload()
     js = js & "      cleanup.push(()=>root.removeEventListener('focusin',onShadowFocus,true));"
     js = js & "    }};"
     js = js & "    emit('installed',0,'');"
+    ' Opt-in (captureFrameDomActivity): frame documents also push coalesced DOM mutation bursts.
+    ' window!==window.top limits this to iframes; the top document keeps the polled probe.
+    If m_captureFrameDom Then
+        js = js & "    if(window!==window.top){try{"
+        js = js & "      const fdSet=new Set();let fdDropped=0,fdTimer=0,fdN=0,fdStopped=false;"
+        js = js & "      const fdPath=el=>{try{const parts=[];let e=el;while(e&&e.nodeType===1){"
+        js = js & "        if(e.id){parts.unshift('/*[@id=\''+cut(scrubAttr(e.id),60)+'\']');return '/'+parts.join('');}"
+        js = js & "        let i=1,s=e.previousElementSibling;while(s){if(s.tagName===e.tagName)i++;s=s.previousElementSibling;}"
+        js = js & "        parts.unshift('/'+e.tagName.toLowerCase()+'['+i+']');e=e.parentElement;}"
+        js = js & "        return parts.join('')||'(detached)';}catch(_){return '(path)';}};"
+        js = js & "      let fdObs=null;"
+        js = js & "      const fdFlush=()=>{fdTimer=0;if(fdStopped)return;if(!fdSet.size&&!fdDropped)return;"
+        js = js & "        const items=Array.from(fdSet);fdSet.clear();"
+        js = js & "        const line=cut(items.join(' '),860)+' | n='+items.length+(fdDropped?' | dropped='+fdDropped:'');fdDropped=0;"
+        js = js & "        emit('dom',++fdN,line);"
+        js = js & "        if(fdN>=600){fdStopped=true;try{fdObs.disconnect()}catch(_){}emit('dom',++fdN,'(frame DOM capture stopped: 600 lines for this document)');}};"
+        js = js & "      const fdSeen=new WeakSet();"
+        js = js & "      const fdWatch=r=>{try{if(!r||fdStopped||fdSeen.has(r))return;fdSeen.add(r);"
+        js = js & "        fdObs.observe(r,{childList:true,characterData:true,subtree:true,attributes:true});fdScan(r);}catch(_){}};"
+        js = js & "      const fdScan=r=>{try{if(!r||!r.querySelectorAll)return;for(const c of r.querySelectorAll('*')){if(c.shadowRoot)fdWatch(c.shadowRoot);}}catch(_){}};"
+        js = js & "      fdObs=new MutationObserver(ms=>{if(fdStopped)return;for(const m of ms){"
+        js = js & "        if(m.type==='childList'&&m.addedNodes){for(const a of m.addedNodes){if(a&&a.nodeType===1){if(a.shadowRoot)fdWatch(a.shadowRoot);fdScan(a);}}}"
+        js = js & "        const t=(m.type==='characterData')?m.target.parentNode:m.target;if(!t)continue;"
+        js = js & "        let entry;if(t.nodeType===11&&t.host){entry='DOM:'+fdPath(t.host)+'::shadow-root';}"
+        js = js & "        else if(t.nodeType===1){entry=(m.type==='attributes')?'ATTR:'+fdPath(t)+'['+m.attributeName+']':'DOM:'+fdPath(t);}else continue;"
+        js = js & "        if(fdSet.has(entry))continue;if(fdSet.size>=50){fdDropped++;continue;}fdSet.add(entry);}"
+        js = js & "        if(!fdTimer)fdTimer=setTimeout(fdFlush,300);});"
+        js = js & "      fdObs.observe(document,{childList:true,characterData:true,subtree:true,attributes:true});fdScan(document);"
+        ' Shadow roots: the Shadow DOM Unlocker wrapper calls this hook for every attachShadow in this realm
+        ' (closed roots are opened by the Unlocker). A separate name keeps __vbaIdleProbe out of frames.
+        js = js & "      const fdHookKey=Symbol.for('seleniumvba.frame.dom.shadow');globalThis[fdHookKey]=fdWatch;"
+        js = js & "      cleanup.push(()=>{fdStopped=true;try{fdObs.disconnect()}catch(_){}if(fdTimer)clearTimeout(fdTimer);try{if(globalThis[fdHookKey]===fdWatch)delete globalThis[fdHookKey]}catch(_){}});"
+        js = js & "    }catch(_){}}"
+    End If
     js = js & "    const onDocumentPointer=e=>{try{hookRoots(pathOf(e));"
     js = js & "      if(!firstSeen(e))return;lastSelectChange=null;lastLabelClick=null;"
     js = js & "      const item=snap(e,'pointerdown');if(!item)return;item.seq=++seq;"
@@ -17687,6 +17739,14 @@ Private Sub HandleDiscoveryUserActionPushCore(ByVal json As Object, ByVal messag
             PushTimelineLine "[" & relTime & "] [USER-ACTION] " & common & _
                              " | frameUrl=" & NormalizeNavigationDetail(GetPathString(payload, "url")) & _
                              ctxUrlSuffix & " | " & line & arrival
+        Case "dom"
+            If Not m_captureFrameDom Then Exit Sub
+            Dim domLine As String: domLine = GetPathString(payload, "line")
+            If Len(domLine) = 0 Then GoTo InvalidPayload
+            m_frameDomPushCount = m_frameDomPushCount + 1
+            PushTimelineLine "[" & relTime & "] [SPA-ACT-FRAME] ctx=" & contextId & _
+                             " | frameUrl=" & NormalizeNavigationDetail(GetPathString(payload, "url")) & _
+                             ctxUrlSuffix & " | " & domLine & arrival
         Case Else
             GoTo InvalidPayload
     End Select
@@ -17801,6 +17861,11 @@ Private Function RoutePopupScopedPush(ByVal json As Object, ByVal message As Str
         End If
     End If
 
+    ' Frame DOM pushes are bulky and not actions: never let them occupy the pending queue.
+    If InStr(1, message, """kind"":""dom""", vbBinaryCompare) > 0 Then
+        m_frameDomUnscopedDropped = m_frameDomUnscopedDropped + 1
+        Exit Function
+    End If
     If m_popupPending Is Nothing Then Set m_popupPending = New Collection
     If m_popupPending.Count >= POPUP_PENDING_MAX Then
         m_popupPendingOverflow = m_popupPendingOverflow + 1
@@ -18301,6 +18366,10 @@ Private Sub AppendUserActionStats()
                      " | confirmOrphans=" & CStr(m_userActionConfirmOrphans) & _
                      " | seqEndChecked=" & CStr(m_userActionSeqEndChecked) & _
                      " | seqEndUnverified=" & CStr(m_userActionSeqEndUnverified)
+    If m_captureFrameDom Then
+        PushTimelineLine "[end] [FRAME-DOM-STATS] lines=" & CStr(m_frameDomPushCount) & _
+                         " | unscopedDropped=" & CStr(m_frameDomUnscopedDropped)
+    End If
     If m_capturePopupActions Then
         Dim scopeCount As Long
         If Not m_popupScopeAllowed Is Nothing Then scopeCount = m_popupScopeAllowed.Count
@@ -18635,7 +18704,8 @@ Private Function BuildShadowUnlockerPreloadSource(ByVal generation As Double, _
     js = js & "const original=Element.prototype.attachShadow;if(typeof original!=='function')return;s.original=original;"
     js = js & "const wrapper=function(options){const next=s.enabled?Object.assign({},options||{},{mode:'open'}):options;" & _
               "const r=Reflect.apply(original,this,[next]);" & _
-              "if(s.enabled){try{const p=globalThis.__vbaIdleProbe;if(p&&typeof p.observeShadowRoot==='function')p.observeShadowRoot(r)}catch(_){ }}" & _
+              "if(s.enabled){try{const p=globalThis.__vbaIdleProbe;if(p&&typeof p.observeShadowRoot==='function')p.observeShadowRoot(r)}catch(_){ }" & _
+              "try{const fh=globalThis[Symbol.for('seleniumvba.frame.dom.shadow')];if(typeof fh==='function')fh(r)}catch(_){ }}" & _
               "return r};s.wrapper=wrapper;Element.prototype.attachShadow=wrapper;}"
 
     BuildShadowUnlockerPreloadSource = js

@@ -2,7 +2,7 @@ Attribute VB_Name = "BiDi_Sample"
 Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
-' Version 8.4 / MIT License / Copyright (c) hanamichi77777
+' Version 8.5 / MIT License / Copyright (c) hanamichi77777
 '
 ' Run one MainXX procedure at a time. Live-site selectors and network signals may
 ' change; rediscover them with the Discovery Log instead of adding fixed delays.
@@ -489,6 +489,9 @@ Public Sub Main09()
 
     ' Capture initial navigation and record actions in the target tab, its frames,
     ' and popups/new tabs it opens. The STOP tab and unrelated tabs are excluded.
+    ' With captureUserActions:=True, DOM changes inside iframes are also logged as [SPA-ACT-FRAME]
+    ' ([SPA-ACT] covers only the top document). Add captureFrameDomActivity:=False if a page's
+    ' iframes add too many lines.
     bidi.StartDiscoveryLog excludeImagesAndCss:=True, captureUserActions:=True
     recordingStarted = True
     bidi.ExecuteNavigateAndGetStatus Url

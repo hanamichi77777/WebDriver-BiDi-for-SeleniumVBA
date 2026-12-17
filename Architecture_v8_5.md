@@ -1,6 +1,8 @@
-# SeleniumVBA WebDriver BiDi Architecture — v8.4
+# SeleniumVBA WebDriver BiDi Architecture — v8.5
 
 
+> Release scope: v8.5 records DOM changes inside iframes during manual Discovery recordings. Before v8.5, the manual recording's `[SPA-ACT]` sampling covered only the recorder top context's own document, so a change inside an iframe, same-origin included, left no trace in the log. (During an automated wait, `[SPA-ACT]` comes from the probe of the context being waited on, which can be an iframe; that is unchanged.) With `captureUserActions:=True`, the user-action preload now also runs a MutationObserver in every iframe document and pushes coalesced changes as `[SPA-ACT-FRAME]` lines (Chapter 7, "iframe DOM Activity in Manual Recordings (v8.5)"). `StartDiscoveryLog` gains the last optional argument `captureFrameDomActivity` (default `True`), which takes effect only with `captureUserActions:=True`, whose default is `False`; code that does not record user actions is unchanged. `USER_ACTION_SCRIPT_VERSION` is 14. The Shadow DOM Unlocker's `attachShadow` wrapper also notifies the iframe observer (Chapter 4, "Global Shadow DOM Unlocker"). The LEGEND states that `[SPA-ACT]` covers only the top document. `[SPA-ACT-FRAME]` is recording-only: idle consensus, signals, and wait verdicts are unchanged. `BiDiSocketCommunicator` carries only the version change; `BiDi_Sample` `Main09` gains a comment.
+>
 > Release scope: v8.4 follows the update of SeleniumVBA to v7.5. `BiDiCommandWrapper`, `BiDiSocketCommunicator`, and `BiDi_Sample` carry only the version change; public signatures, wait semantics, and the transport are unchanged. The release workbook `SeleniumVBA_BiDi.xlsm` is built on SeleniumVBA v7.5.
 >
 > Release scope: v8.3 removes a 10-second stall of trusted clicks on a detached target and fixes one sample; public signatures and wait semantics are unchanged, and `BiDiSocketCommunicator` carries only the version change. (1) `HitTestJs` now checks `isConnected` right after `scrollIntoView` and throws `STALE_ELEMENT` when the target is no longer in the document. Before, a target removed before or during the scroll had no box, reported `zero-box`, and with `UseTrustedClick = True` the v7.9 layout wait re-tested the detached node until `maxTimeoutMs` expired; the click then reached the re-rendered element only through a later retry. The thrown error now takes the existing stale-element path, which re-resolves the locator at once (Chapter 9, "Trusted Hit-Test Diagnostics" and "Retry Decision Logic"). Synthetic clicks do not hit-test and are unchanged. (2) `Main07` (ServiceNow) blocks WalkMe (`cdn.walkme.com`, `ec.walkme.com`) with `ExecuteEnableResourceBlocking` before navigation; without the block the sample halted intermittently. (3) The code comment on download correlation now matches the 2026-11 re-measurement described in Chapter 7, "Download Events in the Discovery Log (v7.4)". Measured on Edge with a local fixture that replaces the target deterministically: replaced inside `scrollIntoView`, the trusted click took 11,969 ms with v8.2 and 1,938 ms with v8.3; replaced right after the hit test, 12,508 ms and 2,492 ms. No `[TRUSTED-HITTEST-WAIT]` line appeared with v8.3, and the fixture's other cases (synthetic re-resolve, in-place relabel, replacement on `pointerdown`) behaved as with v8.2. `Main07` logged `[BLOCK]` for the WalkMe script and completed with all waits STABLE.
@@ -488,6 +490,8 @@ The generation state is stored under `Symbol.for('seleniumvba.bidi.shadow_unlock
 
 This mechanism affects ShadowRoots created **after** the hook is active. A root that was already created as truly closed before the unlocker ran cannot be retroactively opened. Because preload scripts apply only to documents created after registration, a document that already existed at `ConnectTo` keeps native `attachShadow`; v6.3 testing confirmed this (closed roots stayed hidden in the pre-existing `about:blank` document and were exposed after one navigation). Such a page must be reloaded before its closed roots can be reached. `ConnectTo` enables the unlocker on a best-effort basis by default; `requireShadowUnlocker:=True` makes failure part of atomic connection initialization.
 
+Since v8.5 the wrapper also calls the function stored under `Symbol.for('seleniumvba.frame.dom.shadow')`, if the realm has one, with the new root. Only the iframe DOM observer of a manual recording (Chapter 7, "iframe DOM Activity in Manual Recordings (v8.5)") stores that function, and its cleanup deletes it; without it the call does nothing. The call is wrapped in `try`, so an error there cannot break `attachShadow`.
+
 ## Chapter 5 — Context Management and Navigation
 
 Implementing the “compass” that navigates complex iframe hierarchies and multi-tab environments without state inconsistency.
@@ -934,11 +938,11 @@ Chromium keeps `originalOpener` for `rel="noopener"` popups, so such a popup als
 [end] [USER-ACTION-SCOPE-STATS] scopeContexts=6 | openedContexts=5 | deferred=0 | deferredAccepted=0 | outOfScopeDropped=1 | unresolvedDropped=0 | pendingOverflow=0 | pendingAtEnd=0
 ```
 
-The LEGEND explains the scope rule, `status=ensured`, `scopeDeferred=true`, that `[SPA-ACT]` DOM sampling still covers only the recorder top context, and that popup network lines carry `ctx=other:`. The ANALYSIS REQUEST tells the analyst that popup actions are covered only for contexts listed by `status=added` and must be replayed in that context.
+The LEGEND explains the scope rule, `status=ensured`, `scopeDeferred=true`, that `[SPA-ACT]` DOM sampling still covers only the recorder top context's own document (since v8.5 iframes are covered separately by `[SPA-ACT-FRAME]`), and that popup network lines carry `ctx=other:`. The ANALYSIS REQUEST tells the analyst that popup actions are covered only for contexts listed by `status=added` and must be replayed in that context.
 
 **Measured.** Edge, local fixtures served from `127.0.0.1` and `localhost` so that the popup was cross-origin to its opener: a cross-origin popup, same- and cross-origin navigation inside the popup, a popup opened from a popup, `document.write` popups, and same-origin `window.open(url)` popups. The final run logged `captured=45`, `confirms=35`, `scopeContexts=6`, `openedContexts=5`, 17 `status=ensured` 0.14–0.30 s after the popup's `domContentLoaded`, no `ensure-failed`, and `outOfScopeDropped=1` for the STOP tab; no stand-alone click line appeared. On the Japan Customs trade statistics search, a manual recording covered the frameset form, the HS-group popup, and the search; a module generated from the log replayed it, and its replay log showed every `[SPA-WAIT-END]` as `STABLE` and the popup captured with `openerScope=same-tab`.
 
-**Not covered.** Actions in the 0.1–0.3 s before `status=ensured` can be missed. Held pushes, the ensure check, and listener reattachment run only during `RecordEventsForSeconds`; automation code that runs while recording gets them only at the final pass. `[SPA-ACT]` does not sample the popup's DOM. `alert`, `confirm`, and `prompt` are not handled by the recorder; in the Edge tests they were closed as soon as they appeared, which depends on the session's user-prompt handling rather than on the recorder. A `noopener` tab on Edge did not report `network.responseCompleted` for its document in any test and stays open at the end of the log; the LEGEND marks this as a known observation, not a wait failure.
+**Not covered.** Actions in the 0.1–0.3 s before `status=ensured` can be missed. Held pushes, the ensure check, and listener reattachment run only during `RecordEventsForSeconds`; automation code that runs while recording gets them only at the final pass. `[SPA-ACT]` does not sample the popup's DOM; since v8.5 `[SPA-ACT-FRAME]` covers iframes inside a popup, but not the popup's own document. `alert`, `confirm`, and `prompt` are not handled by the recorder; in the Edge tests they were closed as soon as they appeared, which depends on the session's user-prompt handling rather than on the recorder. A `noopener` tab on Edge did not report `network.responseCompleted` for its document in any test and stays open at the end of the log; the LEGEND marks this as a known observation, not a wait failure.
 
 ## Recorder Fidelity Fixes (v7.6)
 
@@ -1040,6 +1044,50 @@ In both burst tests the processed and lost counts of the former run add up to th
 **Statistics.** `[USER-ACTION-STATS]` adds `gapNumbers`, `scopeDroppedNumbers`, `confirmOrphans`, `seqEndChecked` (realms whose final number was read), and `seqEndUnverified` (realms that had logged actions but could not be read at Stop, for example after navigating away or when `dispose` failed). An unverified realm means its tail loss is unknown, not zero. A gap shows that a push was lost, not why; the LEGEND tells the analyst not to attribute an individual gap to `fifoOverflow`.
 
 **Not covered.** Actions made while no listener was attached (before the preload ran, or in a `document.open()` gap before reattachment) were never numbered and cannot be detected.
+
+## iframe DOM Activity in Manual Recordings (v8.5)
+
+**Why.** `StartSpaIdleProbe` injects the probe into the main context only, and `CaptureDiscoverySpaActivity` polls that context. A MutationObserver does not cross into another document, so `[SPA-ACT]` never showed a change inside an iframe, same-origin included. A local fixture confirmed it: the top document and a `srcdoc` iframe each changed three times during a 15-second recording; `[SPA-ACT]` showed the three top changes and none of the iframe changes, although the iframe's final text proved that they had happened. In a manual recording the clicks inside such an iframe were logged (the user-action preload already runs in every frame), but what they changed was not, so the log could not show an analyst which subtree to arm.
+
+**Design.** No new probe and no new transport were added. When `m_captureFrameDom` is `True`, the user-action install script (`m_userActionInstallJs`) appends a block that runs only when `window !== window.top`. Because the script is installed by `script.addPreloadScript` and once in every existing frame, the block reaches every iframe document, including cross-origin and out-of-process frames, nested frames, iframes inside a popup, and the new document after a navigation inside the iframe. The recorder top document and a popup's own document are excluded; `[SPA-ACT]` keeps covering the top document as before.
+
+- One MutationObserver watches the frame's `document` (`childList`, `characterData`, `attributes`, `subtree`). Each mutation becomes `DOM:<path>` or `ATTR:<path>@<name>`, where `<path>` is an id-based or `tag[i]` XPath relative to that frame's own document.
+- Shadow Roots are followed. Existing open roots are found by one scan at install, added nodes are scanned for roots, and roots created later are reported through the Unlocker hook (`Symbol.for('seleniumvba.frame.dom.shadow')`), so closed roots opened by the Unlocker are covered too. A change to a root's own children (`nodeType` 11) is shown as `DOM:<host path>::shadow-root`.
+- Entries are de-duplicated in a Set and flushed by a 300 ms timer, at most 50 distinct entries per line; further entries are counted in `dropped=`. The joined entries are cut to 860 characters before ` | n=` and `dropped=` are appended, so the suffix always survives the 940-character payload limit.
+- After 600 lines in one document, the observer disconnects and writes one final note line.
+- Each flush is pushed with `emit('dom', …)` through the existing `__SVBA_USER_ACTION__` console channel. `dom` pushes have their own counter and do not pass through `NoteUserActionSeq`, so they do not affect `gapNumbers`.
+
+**Receipt.** `HandleDiscoveryUserActionPushCore` handles `kind=dom` only while `m_captureFrameDom` is set and writes:
+
+```text
+[t] [SPA-ACT-FRAME] ctx=<frame context> | frameUrl=<normalized> | ctxUrl=<…> | DOM:… ATTR:…@… | n=<k> | dropped=<m> | at=<…>
+```
+
+In popup mode a `dom` push from a context whose scope is not yet decided is not held in `m_popupPending`; `RoutePopupScopedPush` drops it and counts it in `unscopedDropped`, so DOM traffic cannot fill the queue that held user actions need. Cleanup disconnects the observer and deletes the hook. `m_captureFrameDom` is cleared wherever `m_captureUserActions` is cleared, so the setting does not survive into the next recording.
+
+**Diagnostics.** `CONFIG` adds `frameDomActivity=True`. The LEGEND states that `[SPA-ACT]` is polled from the recorder top document only, so an iframe action followed by no `[SPA-ACT]` is not evidence that the frame did not change, and explains the `[SPA-ACT-FRAME]` fields and limits. The end of the log adds:
+
+```text
+[end] [FRAME-DOM-STATS] lines=230 | unscopedDropped=0
+```
+
+**Not used for waits.** `[SPA-ACT-FRAME]` lines are written to the timeline only. Idle consensus, `ArmContentSignal`, render evidence, and the `[SPA-WAIT-END]` verdicts are unchanged. Automated waits can already be scoped to a frame through `contextId`; this release does not change that path. A separate check on Edge confirmed that path for the three completion signals: in a `srcdoc` iframe and in a `data:` URL iframe, a button changed the page 2.5 s after the click without network activity (the network case fetched after 2.5 s). In two runs, an ungated `ExecuteClick` with the iframe's `contextId` ended `STABLE` after 1,074–1,188 ms with the old text still shown. With `ArmContentSignal`, `ArmVisibilitySignal`, or `ArmNetworkSignal` armed with the same `contextId`, each wait ended after 3,547–3,944 ms with `signal=dom:hit`, `vis:hit`, or `net:hit`, and the change was present when the click returned. These waits wrote `[SPA-ACT]` lines with the iframe's own paths (for example `DOM://*[@id='result']`), because the probe of the waited context is the one polled. A cross-site (out-of-process) iframe was not part of this check.
+
+**Measured (Edge).**
+
+| Run | Result |
+|---|---|
+| `srcdoc` iframe changed 3 times in 15 s | Option off: 0 iframe lines. Option on: 4 `[SPA-ACT-FRAME]` lines (3 changes and the load burst), `unscopedDropped=0` |
+| `data:` URL (opaque origin) iframe | 4 lines |
+| 100 elements added every 20 ms for 10 s | 32 lines, every one with `dropped=`; `asyncLoss=0`; dispatch lag 47–128 ms |
+| Navigation inside the iframe (`location.replace`) | lines from both documents (3 and 4); the new realm reported READY |
+| Cross-site YouTube embed | 2 lines from the out-of-process frame |
+| Open root and a closed root attached later (Unlocker) | 3 lines each; 2 `::shadow-root` entries |
+| Ad-heavy news site (ITmedia), 86 s manual recording | 230 frame lines from 196 frames out of 2,084 timeline lines (about 11%); top contributor 15 lines; `asyncLoss=0` |
+
+On the news site `maxDispatchLagMs` reached 6,197 ms; the recording held 6,834 network events, so the lag comes mostly from network volume rather than from frame pushes. A `Main07` (ServiceNow) regression run with the new default showed no change: it does not record user actions, so the option stays inactive.
+
+**Not covered.** CSS animations, GIFs, video, and `<canvas>` drawing produce no DOM mutation and never appear. A frame that keeps changing (ad rotation, lottie SVG) uses its 600 lines; pass `captureFrameDomActivity:=False` if such frames make the log hard to read.
 
 ## Event JSON Parser (v6.8)
 
@@ -1516,6 +1564,7 @@ By analyzing `discovery_log.txt`, the operator feeds back into synchronization c
 - **Filter validity:** `[SPA-FILTER-INVALID]` means an ignore selector threw in `Element.closest`; the Probe quarantines it and continues monitoring, but the operator should correct the selector.
 - **Context alignment:** `[SPA-SIGNAL-CTX-MISS]` means the network pattern matched in a non-owner or empty context. The remedy is context alignment, not a larger wait window.
 - **Incomplete DOM activity:** `changeOverflow=` above 0 on `[SPA-WAIT-END]`, or `dropped=` on `[SPA-ACT]`, means the probe could not list every mutation of that wait. Do not derive an `ArmContentSignal` path from the absence of a path in such a wait; the verdict lines remain valid because dropped content renders were counted.
+- **iframe DOM activity:** in manual recording, `[SPA-ACT]` covers only the recorder top document; during an automated wait it comes from the context being waited on (`ctx=` on `[SPA-WAIT-BEGIN]`). In manual recording, look for a change inside a frame in `[SPA-ACT-FRAME]` (v8.5) with the same `ctx=` as the frame's action; its XPaths are relative to that frame's document, not to the top page. No `[SPA-ACT-FRAME]` line after a frame action is evidence of no DOM change only when CONFIG shows `frameDomActivity=True` and the frame did not reach its 600-line limit.
 - **Context of a network line:** `ctx=(empty)` on `[RES]` marks a worker-side request that idle consensus cannot see; `ctx=other:` marks another tab or frame (for example a sign-in iframe). Since v7.5 `[NAV]` lines carry the same field. Lines without `ctx=` belong to the recorder context shown as `recorderCtx=` in CONFIG.
 - **Worker-side completion:** when an application's decisive request comes from a Web Worker (empty context, `[BODY-SKIP] reason=context-unknown`, or `hint=allowContextless-if-worker`), Fetch/XHR consensus cannot see it. Gate the action with DOM/visibility evidence or `ArmNetworkSignal ..., allowContextless:=True`; do not rely on idle consensus or a longer timeout.
 - **Recovery gaps:** `[RECOVERY]` lines (v7.1) mark wrapper context recovery, each followed by its `backoffMs`. A delay that follows them is recovery time, not page work; do not raise `maxTimeoutMs` for it before finding why the context was lost (`trigger=`, `detail=`).
