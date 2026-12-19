@@ -11,7 +11,7 @@ Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
 ' MIT License / Copyright (c) hanamichi77777
-Private Const BIDI_WRAPPER_VERSION As String = "8.6"
+Private Const BIDI_WRAPPER_VERSION As String = "8.7"
 '
 ' BiDiCommandWrapper owns command policy, recovery and SPA synchronization;
 ' BiDiSocketCommunicator owns transport and request IDs.
@@ -227,7 +227,9 @@ Private Const POST_SCRIPT_ID As Long = 2
 
 Private Const DEFAULT_IGNORE_SELECTORS As String = "script, link, input[type='hidden'], .vba-ignore, #vba-bidi-hud, [id^='sizzle']"
 Private Const DEFAULT_IGNORE_NETWORK As String = "google-analytics, doubleclick, /collect, /beacon, .woff2, favicon.ico"
-Private Const USER_ACTION_SCRIPT_VERSION As Long = 14 ' v14: captureFrameDomActivity (default True, needs captureUserActions) pushes coalesced DOM mutations from iframe documents as [SPA-ACT-FRAME], following Shadow Roots (Unlocker hook); v13: treeitem, switch, slider and other ARIA widget roles count as actionable; observer exposes getSeq for the end-of-recording sequence check; v12: sibling=k/n for id-less elements with same-tag siblings; non-breaking spaces in text= kept as \u00a0; v11: select change inside Shadow DOM and label activation no longer add duplicate click lines, and a click on an icon/span inside a button or link no longer adds a focusin line; v10: rehook(keep) keeps pointer pairing for popup ensure; v9: non-rendered text excluded, actionable=(none)
+' v15: listeners are restored inside the page as soon as document.open/write replaces the document;
+' pointerdown/click on a SELECT also log its selected text (re-picking the current value fires no change).
+Private Const USER_ACTION_SCRIPT_VERSION As Long = 15 ' v14: captureFrameDomActivity (default True, needs captureUserActions) pushes coalesced DOM mutations from iframe documents as [SPA-ACT-FRAME], following Shadow Roots (Unlocker hook); v13: treeitem, switch, slider and other ARIA widget roles count as actionable; observer exposes getSeq for the end-of-recording sequence check; v12: sibling=k/n for id-less elements with same-tag siblings; non-breaking spaces in text= kept as \u00a0; v11: select change inside Shadow DOM and label activation no longer add duplicate click lines, and a click on an icon/span inside a button or link no longer adds a focusin line; v10: rehook(keep) keeps pointer pairing for popup ensure; v9: non-rendered text excluded, actionable=(none)
 Private Const SPA_PROBE_VERSION As Long = 48 ' Internal probe generation/quiet/filter/health-diagnostic/observation-start/overflow contract
 Private m_userIgnoreSelectors As Collection
 Private m_userIgnoreNetworkPatterns As Collection
@@ -11188,6 +11190,8 @@ Public Sub StopAndSaveDiscoveryLog(Optional ByVal filePath As String = ".\discov
         If m_captureUserActions Then
             stm.writeText "LEGEND | [USER-ACTION] records opt-in manual pointerdown/click/focusin/change event snapshots with target/actionable/ancestor/child/shadowHost clues. These are not verified XPaths; closed Shadow Roots may be opaque and ctx may change after navigation. " & vbCrLf
             stm.writeText "LEGEND | Typed input contents are NEVER collected by this observer: valueLen= carries character counts only. For INPUT types button/submit/reset/image, the displayed value attribute may be recorded (max 96 chars); other INPUT values are shown as (len=N). On select change, selectedText= can include page-defined option labels, which may contain personal information. Unknown attribute values are omitted; only data-testid, data-test, data-qa, data-cy, and date-shaped data-iso expose data-* values (capped); other data-* attributes retain names only. URL attributes/frameUrl are resolved against the page base URL (where applicable), sanitized to origin+pathname, and capped; query and fragment are omitted. These are NOT literal DOM attributes. " & vbCrLf
+            stm.writeText "LEGEND | SELECT: selectedText on event=pointerdown is the choice BEFORE the list opens; on event=change or event=click it is the choice after picking. Re-picking the current value fires no change event, so an event=click line with selectedText and no change means the value stayed as shown (re-picked, or the list was closed without a new choice)." & vbCrLf
+            stm.writeText "LEGEND | When document.open/write replaces a document (for example an iframe filled by its parent page), the observer restores its own listeners inside the page. rehooks= in [USER-ACTION-STATS] counts only the rehooks requested by the wrapper, not these." & vbCrLf
             stm.writeText "LEGEND | frameUrl is read from page document location and may switch to a writer URL after document.open(). ctxUrl is the first observed NAV/DCL URL for the active READY realm, retained through same-realm rewrites (not a fresh getTree URL). READY uses ctxUrl=(pending) until its realm's first observed DCL. Resolve frames by ctx and verify live browsingContext.getTree before replay; never use frameUrl alone. Child option[selected] is an HTML default attribute; current SELECT choice comes from selectedText/selectedCount. " & vbCrLf
             stm.writeText "LEGEND | Permitted locator attribute values and visible labels/text may still reveal personal information, and paths may carry identifiers. Review the entire log before sharing. [NAV-TARGET] is a separate existing field that may retain query/fragment values. " & vbCrLf
             stm.writeText "LEGEND | [USER-ACTION-CONFIRM] pairs click to pointerdown within 1500ms by realm/seq; no confirm is not proof of failure. A click immediately after select change on the same element is suppressed as a duplicate, as are the click and focusin that a clicked <label> forwards to its control (the label click is the action; the control's change still follows). [USER-ACTION-STATS] records count, installs, missing realms, parse errors, listener rehooks/errors, and cleanup warnings. A rehook is requested only after repeated domContentLoaded with no new READY realm; it is not proof of document.open. " & vbCrLf
@@ -11361,6 +11365,7 @@ Public Sub StopAndSaveDiscoveryLog(Optional ByVal filePath As String = ".\discov
             stm.writeText "   - Recorded clicks are real (trusted) mouse clicks, but ExecuteClick defaults to a synthetic element.click(). If a replayed click does not produce the change the recording shows after its CONFIRM ([SPA-ACT]/[NAV]), set bidi.UseTrustedClick = True for that click." & vbCrLf
             stm.writeText "   - href/src in [USER-ACTION] are resolved and sanitized, not literal DOM attributes. Never build an exact @href XPath from them; prefer ancestor IDs, visible text, or a distinctive path segment verified against the live DOM." & vbCrLf
             stm.writeText "   - Treat valueLen as a length only. selectedText is the capped visible label of a select choice (not its value attribute); review for personal data. Ask the user for exact typed input values and any full URLs required by replay." & vbCrLf
+            stm.writeText "   - Only controls the user operated are logged. Values left at their defaults (year, range, options) are NOT in this log. If such a value affects the result, ASK THE USER; do not infer it from calendar labels or button text." & vbCrLf
             stm.writeText "   - A change event may fire on blur, during or after the next pointerdown. Infer editing order using earlier focusin/pointerdown clues and context; do not treat change order as keystroke order." & vbCrLf
             stm.writeText "   - For iframe actions, use ctx and ctxUrl as context hints; frameUrl may become a writer URL after document.open(), and neither URL alone proves a frame locator. Verify the live context tree before replay; a frameUrl does not form a cross-frame XPath. Timing proximity alone does not prove causality." & _
                           IIf(m_capturePopupActions, " Popup/new-tab actions are covered only for contexts listed by [USER-ACTION-SCOPE] status=added; switch to that ctx before replaying them.", " New popup windows outside the recorder top context are not covered.") & vbCrLf
@@ -17156,12 +17161,13 @@ Private Sub StartDiscoveryUserActionPreload()
     js = js & "      bits.push('scope='+(shadowHost?'shadow':'document'));"
     js = js & "      if (dialog) bits.push('dialog='+tag(dialog));"
     js = js & "      if (shadowHost) bits.push('shadowHost='+tag(shadowHost));"
-    js = js & "      if (kind==='change' || kind==='focusin') {"
+    js = js & "      const isPickedSelect=!!target&&target.tagName==='SELECT'&&kind!=='focusin';"
+    js = js & "      if (kind==='change' || kind==='focusin' || isPickedSelect) {"
     js = js & "        const input=target;"
     js = js & "        if (input && ('value' in input) && /^(INPUT|SELECT|TEXTAREA)$/.test(input.tagName)) {"
     js = js & "          const value=String(input.value||'');"
     js = js & "          bits.push('valueLen='+String(input.value||'').length);"
-    js = js & "          if(kind==='change' && input.tagName==='SELECT') {"
+    js = js & "          if(isPickedSelect) {"
     js = js & "            const chosen=Array.from(input.selectedOptions||[]);"
     js = js & "            const labels=chosen.slice(0,3).map(o=>cut(scrub(o.label||o.textContent||''),90));"
     js = js & "            if(labels.length) bits.push('selectedText='+cut(labels.join(' ~ '),140));"
@@ -17293,6 +17299,11 @@ Private Sub StartDiscoveryUserActionPreload()
     js = js & "        document.removeEventListener(name,fn,true);document.addEventListener(name,fn,true);"
     js = js & "      }return true;}catch(_){return false;}};"
     js = js & "    globalThis[key].getSeq=()=>seq;"
+    ' v15: document.open() erases the four listeners but not a MutationObserver on the document node.
+    ' Restore them when the document's own children change; the DCL-based rehook is too late or never
+    ' comes when an iframe filled by its parent reports only one domContentLoaded.
+    js = js & "    try{const docObs=new MutationObserver(()=>{try{globalThis[key].rehook(true)}catch(_){}});"
+    js = js & "      docObs.observe(document,{childList:true});cleanup.push(()=>docObs.disconnect());}catch(_){}"
     js = js & "return true;"
     js = js & "}catch(_){return false;}}"
 
