@@ -1,6 +1,8 @@
-# SeleniumVBA WebDriver BiDi Architecture — v8.5
+# SeleniumVBA WebDriver BiDi Architecture — v8.6
 
 
+> Release scope: v8.6 aligns two element methods with SeleniumVBA and fixes the line breaks of strings returned by `CallScript`. `BiDiCommandWrapper` carries all runtime changes; `BiDiSocketCommunicator` and `BiDi_Sample` carry only the version change, and wait semantics and the transport are unchanged. (1) `ExecuteGetText` returns the displayed text, like SeleniumVBA's `GetText`: hidden text is omitted and line breaks are kept. A new last optional argument `visibleOnly` (default `True`) selects the mode; `visibleOnly:=False` returns `textContent`, hidden text included, as SeleniumVBA does (Chapter 4, "Displayed Text Reading (v8.6)"). (2) `ExecuteSelectValue` with `selectByText:=True` selects the option whose text matched, also when several options share one `value` (Chapter 4, "Native Select by Visible Text (v8.6)"). (3) A line break in a string returned through `CallScript` is `vbCrLf`; before, a second JSON parse added an extra CR (Chapter 7, "Line Breaks in CallScript Results (v8.6)"). Compatibility: code that relied on `ExecuteGetText` returning hidden text, or whitespace and line breaks collapsed to single spaces, gets a different result; neither mode reproduces the v8.5 output exactly. The document also states two existing behaviors that are unchanged: a click on a disabled control raises no error (Chapter 9, "Clicks on Disabled Controls"), and an action whose post-action wait timed out without pending requests returns normally (Chapter 9, "Post-Action Synchronization Observability").
+>
 > Release scope: v8.5 records DOM changes inside iframes during manual Discovery recordings. Before v8.5, the manual recording's `[SPA-ACT]` sampling covered only the recorder top context's own document, so a change inside an iframe, same-origin included, left no trace in the log. (During an automated wait, `[SPA-ACT]` comes from the probe of the context being waited on, which can be an iframe; that is unchanged.) With `captureUserActions:=True`, the user-action preload now also runs a MutationObserver in every iframe document and pushes coalesced changes as `[SPA-ACT-FRAME]` lines (Chapter 7, "iframe DOM Activity in Manual Recordings (v8.5)"). `StartDiscoveryLog` gains the last optional argument `captureFrameDomActivity` (default `True`), which takes effect only with `captureUserActions:=True`, whose default is `False`; code that does not record user actions is unchanged. `USER_ACTION_SCRIPT_VERSION` is 14. The Shadow DOM Unlocker's `attachShadow` wrapper also notifies the iframe observer (Chapter 4, "Global Shadow DOM Unlocker"). The LEGEND states that `[SPA-ACT]` covers only the top document. `[SPA-ACT-FRAME]` is recording-only: idle consensus, signals, and wait verdicts are unchanged. `BiDiSocketCommunicator` carries only the version change; `BiDi_Sample` `Main09` gains a comment.
 >
 > Release scope: v8.4 follows the update of SeleniumVBA to v7.5. `BiDiCommandWrapper`, `BiDiSocketCommunicator`, and `BiDi_Sample` carry only the version change; public signatures, wait semantics, and the transport are unchanged. The release workbook `SeleniumVBA_BiDi.xlsm` is built on SeleniumVBA v7.5.
@@ -430,6 +432,27 @@ Since v7.1 the check accepts a `TEXTAREA`, or an `INPUT` whose type is `text`, `
 
 **Phase 3 — Defensive validation:** After insertion, the browser-side code verifies that a non-empty requested string produced a non-empty value whose length is at least the requested length. If the framework silently rejected or truncated the entry below that threshold, it throws `Wiz Input Validation Failed`. This is a length-based guard, not a full byte-for-byte equality assertion.
 
+## Displayed Text Reading (v8.6)
+
+**Why.** Up to v8.5 `ExecuteGetText` returned `textContent` with every whitespace run collapsed to one space. Text hidden by CSS was included, and the boundary marked by a `<br>` was lost, so `100<br>200` was read as `100200` without an error. SeleniumVBA's `GetText` returns `100` and `200` on separate lines.
+
+**Modes.** `ExecuteGetText` takes `visibleOnly` as its last optional argument, with the name and default of SeleniumVBA's `GetText`.
+
+| `visibleOnly` | Action key | Result |
+| :--- | :--- | :--- |
+| `True` (default) | `get_text` | the displayed text, following the rules of WebDriver Get Element Text |
+| `False` | `get_raw_text` | `textContent` as it is, hidden text included |
+
+Both modes return U+00A0 (`&nbsp;`) as an ordinary space, as SeleniumVBA does. `ExecuteElementAction` offers the same two modes as `ElementActionGetText` and `ElementActionGetRawText`.
+
+**Design.** `innerText` was not used: it matched the WebDriver result in only 35 of 60 test cases. The `get_text` script walks the element in one `script.callFunction`. It skips text that is not displayed (`display`, `visibility`, `opacity`, or clipped by an ancestor's overflow), starts a new line at `<br>` and at block boundaries, separates table cells with a space, applies `white-space` and `text-transform`, and follows open ShadowRoots and slots. Computed styles are cached per call. This visibility rule belongs to text reading only: unlike `VisiblePredicateJs` (Chapter 11, "Visible-First Candidate Selection"), it treats `opacity:0` as hidden, because WebDriver does.
+
+**Measured.** On Chrome, the script returned the same string as the Get Element Text code extracted from a ChromeDriver binary in 60 of 60 HTML cases. A table of 3,000 rows took about 0.12 s, against about 0.6 s for that code. In Excel with Edge, `ExecuteGetText` and SeleniumVBA's `GetText` returned identical strings in 13 of 13 cases, including line breaks, `&nbsp;`, preformatted text, and `visibleOnly:=False`.
+
+## Native Select by Visible Text (v8.6)
+
+For a native `<select>`, `ExecuteSelectValue` with `selectByText:=True` finds the option by its whitespace-normalized text. Up to v8.5 it then assigned that option's `value` to the `<select>`, and the browser selected the first option with that value; with `AAA` and `BBB` both carrying `value="1"`, asking for `BBB` selected `AAA` and reported success. Since v8.6 it assigns `selectedIndex`, so the matched option itself is selected. `input` and `change` are dispatched as before, and a text that matches no option still raises `Option text not found`. In Excel with Edge the result equals SeleniumVBA's `SelectByVisibleText` for this case.
+
 ## Recursive Shadow Target Resolution
 
 Since v6.3 Shadow element lookup takes XPath, and since v6.4 it is selected with `searchShadow:=True` on the ordinary element APIs instead of a separate method family. The deep-search contract of earlier versions is kept — the caller does not need one locator per ShadowRoot boundary — but the per-root matcher is now the browser's native XPath engine instead of `querySelector`.
@@ -721,6 +744,12 @@ Access to deep data hierarchies is achieved with JS-style path notation (e.g., `
 - **Layer 1 (Physical Search):** `InternalTraverseFromObject` — iterative traversal of Dictionaries and Collections using dot-separated path segments.
 - **Layer 2 (Gatekeeper):** `GetPathValue` — performs type arbitration and safely returns the Layer 1 result as a Variant.
 - **Layer 3 (Exit Accessors):** `GetPathString`, `GetPathObject`, `GetCleanResult` — purpose-specific, type-converted accessors.
+
+## Line Breaks in CallScript Results (v8.6)
+
+A script result is parsed twice. `CallScript` parses the protocol response, unwraps the Safety Shell envelope, and returns it as JSON text; `GetCleanResult` parses that text again. `WebJsonConverter.ParseJson` turns `\n` into `vbCrLf`, so the first parse produced CR LF, the conversion back to JSON wrote `\r\n`, and the second parse returned CR CR LF. Any line break in a string read this way carried one extra CR, which stayed at the end of each line after `Split(text, vbCrLf)`.
+
+`CallScript` now writes `\r\n` back as `\n` in the JSON text it returns, so a second parse gives the same string as a single one. A simulation of the two parsers with 300,000 random strings of backslashes, `r`, `n`, CR, and LF found no difference between one parse and two. `WebJsonConverter` belongs to SeleniumVBA and is not modified.
 
 ## AI-Ready Discovery Recorder
 
@@ -1175,6 +1204,18 @@ Measured on Google Flights (Main08, Edge, 2026-10-04, v6.5 with both settings): 
 
 Measured on Google Flights again (Main08, Edge, 2026-10-10, v6.8 trusted default): every click in the flow, including Done and Search, executed and the browser reached the `/travel/flights/search` URL with the entered route and date, but the results area showed "Oops, something went wrong" in 3 out of 3 runs. With `UseTrustedClick=False` on the same build the results were displayed. Restoring synthetic clicks for only some of the clicks still left the "Cheapest" recalculation broken, so the failure is not tied to one click. The 2026-10-04 measurement above compared the search URL and the SPA wait, not the content of the results area, so the two measurements do not contradict each other. The cause was not isolated: the trusted pointer sequence moves to the target center with `duration=0`, which a site's behavior analysis may reject, and the different event and focus order may leave form state that the search request does not reflect, as the pre-v6.6 code comment warned. This result is why v6.9 restored the synthetic default. Whether a site breaks under trusted clicks cannot be detected at click time, because the command succeeds and the failure appears only in application state; the practical check is an A/B run with `UseTrustedClick` set to `True` and `False`, compared through the target response in the Discovery Log and the business-level result.
 
+## Clicks on Disabled Controls
+
+`ExecuteClick` does not check whether the target is enabled. A click on a disabled control has no effect and raises no error, as with real mouse input. This matters on pages that enable a button shortly after an input: a click sent too early does nothing. Put the condition in the XPath, so that the element search waits for it (`searchTimeoutMs`, 10,000 ms by default) and raises an error when the button stays disabled:
+
+```vb
+bidi.ExecuteClick "//button[@id='save' and not(@disabled)]"
+```
+
+The condition does not see a button disabled by an enclosing `<fieldset disabled>`, or one marked only with `aria-disabled`; test those attributes instead.
+
+One difference from mouse input was measured on Chrome. When the XPath names an element inside a disabled button, such as its `<span>`, the synthetic `element.click()` runs the button's click handlers, while mouse input does not. The form was not submitted in either case. Name the button itself in the XPath.
+
 ## Trusted Hit-Test Diagnostics (v6.5)
 
 `HitTestJs` returns one of:
@@ -1243,6 +1284,17 @@ The bulk-input helper applies the same rule to its `input_keys` fallback. It may
 ## Post-Action Synchronization Observability
 
 A successful browser action and a successful post-action wait are intentionally separate facts. At each top-level action boundary the wrapper resets a session-scoped result record, then exposes it through `LastSyncAttempted`, `LastSyncSucceeded`, `LastSyncErrorNumber`, `LastSyncErrorSource`, and `LastSyncErrorDescription`. Every absorbed synchronization failure, whether a DOM-only timeout or an infrastructure error, can therefore be inspected by the caller without redefining the already-completed browser action as failed. `ERR_CONSENSUS_HALT` and `ERR_SESSION_CONTINUITY_LOST` remain the exceptions and propagate immediately after being recorded.
+
+The action is not reported as failed, because the browser has already performed it and an error could lead the caller to repeat it. After an action whose result matters, arm a completion signal before the action and check the record after it:
+
+```vb
+bidi.ExecuteClick "//button[@id='save']"
+If bidi.LastSyncAttempted And Not bidi.LastSyncSucceeded Then
+    ' The click was sent, but the wait ended without consensus. Check the page; do not click again.
+End If
+```
+
+An armed signal that never arrives is absorbed in the same way when no request is pending, so the check is also needed with `Arm*`.
 
 Under `DebugMode`, an absorbed failure is also printed as `BiDi Warning: Post-action Sync failed (Status: <number>): <description>`. Before v7.1 the message ended with a fixed "DOM mutations only (no pending requests). Consider extending idle timeout." for every cause, which pointed the operator to the timeout even when the failure was a protocol or probe error.
 

@@ -11,7 +11,7 @@ Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
 ' MIT License / Copyright (c) hanamichi77777
-Private Const BIDI_WRAPPER_VERSION As String = "8.5"
+Private Const BIDI_WRAPPER_VERSION As String = "8.6"
 '
 ' BiDiCommandWrapper owns command policy, recovery and SPA synchronization;
 ' BiDiSocketCommunicator owns transport and request IDs.
@@ -629,6 +629,7 @@ Public Enum BiDiElementAction
     ElementActionGetProperty = 7
     ElementActionGetOuterHtml = 8
     ElementActionVisibilityCheck = 9
+    ElementActionGetRawText = 10
 End Enum
 
 Private Enum ElementLocatorKind
@@ -3640,19 +3641,26 @@ failed:
     ReraiseElementLocatorError kind, errorNumber, errorSource, errorDescription, METHOD_NAME
 End Function
 
+' visibleOnly:=True (default) returns the text as displayed, like SeleniumVBA GetText: hidden text
+' is omitted and line breaks are kept. visibleOnly:=False returns textContent as is, hidden text
+' included, with nbsp as a normal space. Up to v8.5 whitespace was collapsed to single spaces.
 Public Function ExecuteGetText(ByVal xpath As Variant, _
                                Optional ByVal searchTimeoutMs As Long = 10000, _
                                Optional ByVal contextId As String = "", _
                                Optional ByVal searchShadow As Boolean = False, _
-                               Optional ByVal requireUnlocker As Boolean = False) As String
+                               Optional ByVal requireUnlocker As Boolean = False, _
+                               Optional ByVal visibleOnly As Boolean = True) As String
     Const METHOD_NAME As String = "ExecuteGetText"
     Dim kind As ElementLocatorKind
     On Error GoTo failed
     kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, xpath)
 
+    Dim textAction As BiDiElementAction
+    If visibleOnly Then textAction = ElementActionGetText Else textAction = ElementActionGetRawText
+
     Dim noValue As Variant
     ExecuteGetText = CStr(ExecuteElementActionCore( _
-        kind, xpath, ElementActionGetText, False, noValue, _
+        kind, xpath, textAction, False, noValue, _
         searchTimeoutMs, False, False, DEFAULT_IDLE_STABLE_MS, DEFAULT_IDLE_TIMEOUT_MS, _
         False, contextId, METHOD_NAME))
     Exit Function
@@ -6339,6 +6347,8 @@ Private Sub ResolveElementActionSpec(ByVal actionType As BiDiElementAction, _
             defaultWaitNetworkIdle = True
         Case ElementActionGetText
             actionKey = "get_text"
+        Case ElementActionGetRawText
+            actionKey = "get_raw_text"
         Case ElementActionGetAttribute
             actionKey = "get_attribute"
             requiresValue = True
@@ -6440,7 +6450,7 @@ Private Function ExecuteElementActionCore(ByVal locatorKind As ElementLocatorKin
     cleanResult = GetCleanResult(rawResult)
 
     Select Case actionType
-        Case ElementActionGetText
+        Case ElementActionGetText, ElementActionGetRawText
             ExecuteElementActionCore = RequireStringResult( _
                 cleanResult, callerName, "text")
         Case ElementActionGetAttribute
@@ -15308,13 +15318,37 @@ Private Function GetActionJs(ByVal actionType As String) As String
 
         Case "select_text"
             js = js & "try { const s=arguments[0],t=arguments[1],n=(str)=>str.replace(/[\s\u00A0]+/g,' ').trim(); if(!s||!s.isConnected)throw new Error('STALE_ELEMENT'); let f=false; const target=n(t); "
-            js = js & "for(let i=0;i<s.options.length;i++){if(n(s.options[i].text)===target){s.value=s.options[i].value;f=true;break;}} "
+            js = js & "for(let i=0;i<s.options.length;i++){if(n(s.options[i].text)===target){s.selectedIndex=i;f=true;break;}} "
             js = js & "if(!f)throw new Error('Option text not found: '+t); s.scrollIntoView({block:'center'}); s.focus(); if(!s.isConnected)throw new Error('STALE_ELEMENT'); " & rp
             js = js & "s.dispatchEvent(new Event('input',{bubbles:true})); s.dispatchEvent(new Event('change',{bubbles:true})); s.blur(); return true;} catch(err){throw err;}"
 
-        Case "get_text"
+        Case "get_raw_text"
             js = js & "const e=arguments[0]; if(!e||!e.isConnected)throw new Error('Element is no longer connected.'); "
-            js = js & "return(e.textContent||'').replace(/[\s\u00A0]+/g,' ').trim();"
+            js = js & "return(e.textContent||'').replace(/\xA0/g,' ');"
+
+        Case "get_text"
+            ' Displayed text, following the rules of WebDriver Get Element Text (SeleniumVBA GetText).
+            ' L = lines, P = nbsp marker for preserved spaces, cs = style cache, clip = cut off by overflow.
+            js = js & "const e=arguments[0];if(!e||!e.isConnected)throw new Error('Element is no longer connected.');const L=[''],P=String.fromCharCode(160);"
+            js = js & "const vis=n=>{if(/^(NOSCRIPT|SCRIPT|STYLE|TEMPLATE)$/.test(n.tagName))return false;if(/^OPT(ION|GROUP)$/.test(n.tagName)){const s=n.closest('select');if(s)n=s;}"
+            js = js & "return n.checkVisibility({opacityProperty:true,visibilityProperty:true});};"
+            js = js & "const C=new WeakMap(),cs=n=>{let c=C.get(n);if(!c){const g=getComputedStyle(n);c={d:g.display,w:g.whiteSpace||'normal',t:g.textTransform,p:g.position,x:g.overflowX,y:g.overflowY};C.set(n,c);}return c;};"
+            js = js & "const up=n=>n.parentElement||(n.getRootNode()||{}).host||null;const sz=n=>{const r=n.getBoundingClientRect();return r.width>0&&r.height>0;};"
+            js = js & "const off=n=>{const r=n.getBoundingClientRect();if(r.right+scrollX<=0&&r.width>0||r.bottom+scrollY<=0&&r.height>0)return true;let p=cs(n).p;"
+            js = js & "for(let a=up(n);a&&a!==document.body&&a!==document.documentElement&&p!=='fixed';a=up(a)){const c=cs(a);if(p==='absolute'&&c.p==='static')continue;p=c.p;if(c.d==='inline'||c.d==='contents'||(c.x==='visible'&&c.y==='visible'))continue;"
+            js = js & "const q=a.getBoundingClientRect();if(q.width<=0||q.height<=0)return true;"
+            js = js & "if(c.x==='hidden'&&(r.left>=q.right||r.right<=q.left)||c.y==='hidden'&&(r.top>=q.bottom||r.bottom<=q.top))return true;}return false;};"
+            js = js & "const K=new WeakMap(),clip=n=>{if(K.has(n))return K.get(n);let v=false;const c=cs(n);if(c.d!=='contents'){if(c.d!=='inline'&&(c.x!=='visible'||c.y!=='visible')&&!sz(n))v=true;else v=off(n)&&Array.from(n.children).every(k=>clip(k)||!sz(k));}K.set(n,v);return v;};"
+            js = js & "const walk=(n,ok,ws,tt)=>{if(n.nodeType===3){if(!ok)return;let t=n.nodeValue.replace(/[\u200b\u200e\u200f]/g,'').replace(/\r\n?/g,'\n');"
+            js = js & "if(ws==='normal'||ws==='nowrap')t=t.replace(/\n/g,' ');"
+            js = js & "t=/^(pre|pre-wrap|break-spaces)$/.test(ws)?t.replace(/[ \f\t\v\u2028\u2029]/g,P):t.replace(/[ \f\t\v\u2028\u2029]+/g,' ');"
+            js = js & "if(tt==='uppercase')t=t.toUpperCase();else if(tt==='lowercase')t=t.toLowerCase();else if(tt==='capitalize')t=t.replace(/(^|[^\p{L}\p{N}_'])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase());"
+            js = js & "let k=L.length-1;if(L[k].endsWith(' ')&&t.startsWith(' '))t=t.slice(1);L[k]+=t;return;}if(n.nodeType!==1)return;if(n.tagName==='BR'){L.push('');return;}"
+            js = js & "const c=cs(n),d=c.d,td=n.tagName==='TD'||d==='table-cell';"
+            js = js & "const blk=n.tagName!=='TD'&&!/^(inline|inline-block|inline-table|none|table-cell|table-column|table-column-group)$/.test(d);if(blk&&/\S/.test(L[L.length-1]))L.push('');"
+            js = js & "const s=vis(n)&&!clip(n),w=c.w;const q=n.shadowRoot?n.shadowRoot.childNodes:(n.tagName==='SLOT'&&n.assignedNodes().length?n.assignedNodes():n.childNodes);"
+            js = js & "for(const x of q)walk(x,s,w,c.t);const z=L[L.length-1];if(td&&z&&!z.endsWith(' '))L[L.length-1]+=' ';if(blk&&/\S/.test(z))L.push('');};walk(e,false,'normal','none');"
+            js = js & "const tr=s=>s.replace(/^[^\S\xa0]+|[^\S\xa0]+$/g,'');return tr(L.map(tr).join('\n')).replace(/\xa0/g,' ');"
 
         Case "get_attribute"
             js = js & "const e=arguments[0],n=arguments[1]; if(!e||!e.isConnected)throw new Error('Element is no longer connected.'); "
@@ -15437,7 +15471,8 @@ Public Function CallScript(ByVal js As String, _
                                 commandTimeoutMs:=ResolveTransportTimeout(vSafetyTimeoutMs))
     Dim json As Object: Set json = ValidateProtocolResponse(rawRes, "script.callFunction")
     Dim procObj As Object: Set procObj = UnwrapSafetyShell(json, "script.callFunction")
-    CallScript = WebJsonConverter.ConvertToJson(procObj)
+    ' ParseJson turns \n into CRLF; restore \n so the next parse does not add another CR.
+    CallScript = Replace(WebJsonConverter.ConvertToJson(procObj), "\r\n", "\n")
 End Function
 
 ' Browser-side operation deadlines and VBA-side response-correlation ownership are different

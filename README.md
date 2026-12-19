@@ -1,4 +1,4 @@
-# WebDriver BiDi for SeleniumVBA v8.5
+# WebDriver BiDi for SeleniumVBA v8.6
 ![WebDriver BiDi for SeleniumVBA](image/pr_image.jpg)
 
 This project is a WebDriver BiDi extension for **[SeleniumVBA](https://github.com/GCuser99/SeleniumVBA)** by @GCuser99. It does not replace SeleniumVBA, Playwright, Puppeteer, or Selenium; it adds WebDriver BiDi capabilities to SeleniumVBA, especially for third-party SPA sites that offer no explicit completion signal.
