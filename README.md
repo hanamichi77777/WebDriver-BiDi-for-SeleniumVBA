@@ -1,4 +1,4 @@
-# WebDriver BiDi for SeleniumVBA v8.7
+# WebDriver BiDi for SeleniumVBA v8.8
 ![WebDriver BiDi for SeleniumVBA](image/pr_image.jpg)
 
 This project is a WebDriver BiDi extension for **[SeleniumVBA](https://github.com/GCuser99/SeleniumVBA)** by @GCuser99. It does not replace SeleniumVBA, Playwright, Puppeteer, or Selenium; it adds WebDriver BiDi capabilities to SeleniumVBA, especially for third-party SPA sites that offer no explicit completion signal.
@@ -9,7 +9,7 @@ On modern SPAs (React, Vue.js, enterprise web applications), "request completed"
 
 ![What You Do with BiDi](image/pr_image_workflow.png)
 
-The Discovery Log records requests and responses, DOM mutation bursts, suppressed background noise, and stability diagnostics on one timeline. It shows which requests belong to an action, which background traffic to ignore or block, and whether the wait thresholds suit the site. The log is written to be handed to an AI assistant, which can propose completion signals to arm, noise and blocking rules, and wait adjustments.
+The Discovery Log records requests and responses, DOM mutathion bursts, suppressed background noise, and stability diagnostics on one timeline. It shows which requests belong to an action, which background traffic to ignore or block, and whether the wait thresholds suit the site. The log is written to be handed to an AI assistant, which can propose completion signals to arm, noise and blocking rules, and wait adjustments.
 
 **Record manually, then let an AI write the module.** Run `Main09`, perform the workflow once in the browser, and stop the recording. Each action you made (`[USER-ACTION]`, with the operated element's locator attributes) appears on the same timeline as the requests, DOM changes (including those inside iframes, `[SPA-ACT-FRAME]`), downloads, and popups that followed it. An AI can draft a VBA module from that log, with locators taken from the elements you operated and a completion signal armed before each action that needs one. Run the generated module with recording on, and the new log shows whether each signal fired.
 
