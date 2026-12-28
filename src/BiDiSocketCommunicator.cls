@@ -11,7 +11,7 @@ Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
 ' MIT License / Copyright (c) hanamichi77777
-Private Const BIDI_SOCKET_VERSION As String = "8.8"
+Private Const BIDI_SOCKET_VERSION As String = "8.7"
 Private m_jpUseDouble As Boolean, m_jpUnquoted As Boolean
 Private m_jpBsNext As Long
 ' BiDiSocketCommunicator owns loopback WebSocket transport, RFC 6455 framing,
@@ -1311,19 +1311,19 @@ Private Sub TryAnswerArmedUserPrompt(ByVal rawMsg As String)
     Dim replyId As Long
     replyId = GetNextRequestId()
 
-    Dim Cmd As String
-    Cmd = "{""id"":" & CStr(replyId) & _
+    Dim cmd As String
+    cmd = "{""id"":" & CStr(replyId) & _
           ",""method"":""browsingContext.handleUserPrompt"",""params"":{""context"":""" & _
           PromptJsonEscape(ctx) & """,""accept"":" & IIf(m_promptArmAccept, "true", "false")
     If Len(m_promptArmUserText) > 0 And m_promptArmType = "prompt" Then
-        Cmd = Cmd & ",""userText"":""" & PromptJsonEscape(m_promptArmUserText) & """"
+        cmd = cmd & ",""userText"":""" & PromptJsonEscape(m_promptArmUserText) & """"
     End If
-    Cmd = Cmd & "}}"
+    cmd = cmd & "}}"
     m_promptArmUserText = vbNullString
 
     m_promptArmReplyId = CStr(replyId)
     m_promptArmState = "sent"
-    If Not SendMessage(Cmd, False) Then
+    If Not SendMessage(cmd, False) Then
         m_promptArmReplyId = vbNullString
         m_promptArmState = "send-failed"
     End If
@@ -1355,7 +1355,7 @@ End Sub
 ' string value cannot match because its closing quote is preceded by a backslash.
 Private Function PromptEventStringField(ByVal json As String, ByVal key As String, _
                                         ByVal startPos As Long) As String
-    Dim p As Long, n As Long, Q As Long
+    Dim p As Long, n As Long, q As Long
     p = InStr(startPos, json, """" & key & """", vbBinaryCompare)
     If p = 0 Then Exit Function
     p = p + Len(key) + 2
@@ -1375,9 +1375,9 @@ Private Function PromptEventStringField(ByVal json As String, ByVal key As Strin
         End Select
     Loop
     If Mid$(json, p, 1) <> """" Then Exit Function
-    Q = InStr(p + 1, json, """", vbBinaryCompare)
-    If Q = 0 Then Exit Function
-    PromptEventStringField = Mid$(json, p + 1, Q - p - 1)
+    q = InStr(p + 1, json, """", vbBinaryCompare)
+    If q = 0 Then Exit Function
+    PromptEventStringField = Mid$(json, p + 1, q - p - 1)
 End Function
 
 Private Function PromptJsonEscape(ByVal text As String) As String
@@ -2914,16 +2914,16 @@ End Function
 
 Private Function JpString(ByRef s As String, ByRef b() As Byte, ByVal n As Long, _
                           ByRef i As Long) As String
-    Dim Q As String
+    Dim q As String
     Dim closePos As Long, bs As Long, outLen As Long
     Dim out As String, ch As String, code As String
 
     JpSkip b, n, i
-    Q = Mid$(s, i, 1)
+    q = Mid$(s, i, 1)
     i = i + 1
-    If Len(Q) = 0 Then Exit Function
+    If Len(q) = 0 Then Exit Function
 
-    closePos = InStr(i, s, Q, vbBinaryCompare)
+    closePos = InStr(i, s, q, vbBinaryCompare)
     Do
         If closePos = 0 Then
             ' No closing quote: WebJsonConverter scans to the end and returns "".
@@ -2974,7 +2974,7 @@ Private Function JpString(ByRef s As String, ByRef b() As Byte, ByVal n As Long,
         End Select
         ' Unknown escape: backslash dropped, next character read normally.
         ' closePos stays the first quote at or after i unless the escape consumed it.
-        If i > closePos Then closePos = InStr(i, s, Q, vbBinaryCompare)
+        If i > closePos Then closePos = InStr(i, s, q, vbBinaryCompare)
     Loop
 End Function
 

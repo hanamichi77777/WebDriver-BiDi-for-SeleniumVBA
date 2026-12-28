@@ -6,7 +6,6 @@
 /image export-ignore
 /Architecture_*.md export-ignore
 /README.md export-ignore
-/DISCOVERY_LOG_FORMAT.md export-ignore
 /SeleniumVBA_BiDi.xlsm export-ignore
 /.gitattributes export-ignore
 /.github export-ignore

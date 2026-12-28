@@ -11,7 +11,7 @@ Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
 ' MIT License / Copyright (c) hanamichi77777
-Private Const BIDI_WRAPPER_VERSION As String = "8.8"
+Private Const BIDI_WRAPPER_VERSION As String = "8.7"
 '
 ' BiDiCommandWrapper owns command policy, recovery and SPA synchronization;
 ' BiDiSocketCommunicator owns transport and request IDs.
@@ -229,8 +229,8 @@ Private Const DEFAULT_IGNORE_SELECTORS As String = "script, link, input[type='hi
 Private Const DEFAULT_IGNORE_NETWORK As String = "google-analytics, doubleclick, /collect, /beacon, .woff2, favicon.ico"
 ' v15: listeners are restored inside the page as soon as document.open/write replaces the document;
 ' pointerdown/click on a SELECT also log its selected text (re-picking the current value fires no change).
-Private Const USER_ACTION_SCRIPT_VERSION As Long = 16 ' v16: class values kept as whole names (max 96 chars) on target/actionable/dialog/shadowHost/ancestors, dropped again when the line would exceed its cap; v14: captureFrameDomActivity (default True, needs captureUserActions) pushes coalesced DOM mutations from iframe documents as [SPA-ACT-FRAME], following Shadow Roots (Unlocker hook); v13: treeitem, switch, slider and other ARIA widget roles count as actionable; observer exposes getSeq for the end-of-recording sequence check; v12: sibling=k/n for id-less elements with same-tag siblings; non-breaking spaces in text= kept as \u00a0; v11: select change inside Shadow DOM and label activation no longer add duplicate click lines, and a click on an icon/span inside a button or link no longer adds a focusin line; v10: rehook(keep) keeps pointer pairing for popup ensure; v9: non-rendered text excluded, actionable=(none)
-Private Const SPA_PROBE_VERSION As Long = 49 ' Internal probe generation/quiet/filter/health-diagnostic/observation-start/overflow contract
+Private Const USER_ACTION_SCRIPT_VERSION As Long = 15 ' v14: captureFrameDomActivity (default True, needs captureUserActions) pushes coalesced DOM mutations from iframe documents as [SPA-ACT-FRAME], following Shadow Roots (Unlocker hook); v13: treeitem, switch, slider and other ARIA widget roles count as actionable; observer exposes getSeq for the end-of-recording sequence check; v12: sibling=k/n for id-less elements with same-tag siblings; non-breaking spaces in text= kept as \u00a0; v11: select change inside Shadow DOM and label activation no longer add duplicate click lines, and a click on an icon/span inside a button or link no longer adds a focusin line; v10: rehook(keep) keeps pointer pairing for popup ensure; v9: non-rendered text excluded, actionable=(none)
+Private Const SPA_PROBE_VERSION As Long = 48 ' Internal probe generation/quiet/filter/health-diagnostic/observation-start/overflow contract
 Private m_userIgnoreSelectors As Collection
 Private m_userIgnoreNetworkPatterns As Collection
 Private m_idleFilterRevision As Long          ' increments whenever VBA-side ignore filters change
@@ -5698,176 +5698,24 @@ Private Function RequireTrustedHitTestResult(ByVal contextId As String, _
     Dim cleanValue As Variant
     Assign cleanValue, GetCleanResult(rawRes)
 
-    If VarType(cleanValue) <> vbString Then
-        RaiseTrustedHitTestIndeterminate "hit-test completed without a usable verdict"
+    If IsEmpty(cleanValue) Or IsNull(cleanValue) Or IsObject(cleanValue) Then
+        Err.Raise ERR_ACTION_FAILED, "BiDi:PerformTrustedClick", _
+                  "TrustedClickHitTestIndeterminate: hit-test completed without a usable verdict; " & _
+                  "synthetic fallback was not attempted."
     End If
 
-    ' Top-level fast path is unchanged: no getTree/locateNodes round trips.
-    ' A local hit in an iframe is provisional until EVERY ancestor is checked.
+    ' Verdicts: hit=1 | hit=0;<reason>[;<front element>]. The reason is diagnostic only.
     Dim verdict As String: verdict = CStr(cleanValue)
-    If Left$(verdict, 10) = "hit=frame;" Then
-        verdict = CompleteTrustedFrameHitTest(contextId, verdict)
-    End If
-
-    ' Definitive verdicts: hit=1 | hit=0;<reason>[;<front element>].
-    ' hit=? is not a miss and must not authorize the synthetic fallback.
     If verdict = "hit=1" Then
-        missReason = vbNullString
         RequireTrustedHitTestResult = True
     ElseIf verdict = "hit=0" Or Left$(verdict, 6) = "hit=0;" Then
         missReason = Mid$(verdict, 7)
         RequireTrustedHitTestResult = False
-    ElseIf Left$(verdict, 6) = "hit=?;" Then
-        RaiseTrustedHitTestIndeterminate Mid$(verdict, 7)
     Else
-        RaiseTrustedHitTestIndeterminate "unexpected hit-test verdict '" & Left$(verdict, 120) & "'"
+        Err.Raise ERR_ACTION_FAILED, "BiDi:PerformTrustedClick", _
+                  "TrustedClickHitTestIndeterminate: unexpected hit-test verdict '" & verdict & _
+                  "'; synthetic fallback was not attempted."
     End If
-End Function
-
-Private Sub RaiseTrustedHitTestIndeterminate(ByVal detail As String)
-    Err.Raise ERR_ACTION_FAILED, "BiDi:PerformTrustedClick", _
-              "TrustedClickHitTestIndeterminate: " & detail & _
-              "; synthetic fallback was not attempted."
-End Sub
-
-' Walk only the actual ancestors of this target. No observer, persistent frame
-' cache, URL matching, index matching, or document-order assumption is needed.
-' The one-level getTree query also works when child and parent are cross-origin.
-' Bound the entire extra ancestor traversal, not a full timeout per command.
-Private Function CompleteTrustedFrameHitTest(ByVal contextId As String, _
-                                              ByVal verdict As String) As String
-    Const MAX_FRAME_DEPTH As Long = 20
-    Dim started As Currency: started = socket_.NowTicks()
-    Dim childCtx As String: childCtx = contextId
-    Dim depth As Long, parentCtx As String, ownerRef As String, pointJson As String
-
-    Do While Left$(verdict, 10) = "hit=frame;"
-        depth = depth + 1
-        If depth > MAX_FRAME_DEPTH Then RaiseTrustedHitTestIndeterminate "frame-depth-limit"
-
-        ' Keep JSON numbers inside a string until the next JS realm parses them.
-        ' This avoids VBA regional decimal separators and large-number coercion.
-        pointJson = Mid$(verdict, 11)
-        If Len(pointJson) = 0 Or Len(pointJson) > 160 Then _
-            RaiseTrustedHitTestIndeterminate "invalid-frame-point"
-
-        parentCtx = TrustedFrameParentId(childCtx, started)
-        ownerRef = TrustedFrameOwnerSharedId(parentCtx, childCtx, started)
-        verdict = TrustedFrameParentVerdict(parentCtx, ownerRef, pointJson, started)
-        childCtx = parentCtx
-    Loop
-
-    Dim outcome As String
-    If verdict = "hit=1" Then
-        outcome = "hit"
-    ElseIf verdict = "hit=0" Or Left$(verdict, 6) = "hit=0;" Then
-        outcome = "blocked"
-    Else
-        outcome = "indeterminate"
-    End If
-    LogSignalLine "[TRUSTED-FRAME-HITTEST] depth=" & CStr(depth) & _
-                  " | outcome=" & outcome & " | elapsedMs=" & Format$(socket_.elapsedMs(started), "0")
-    CompleteTrustedFrameHitTest = verdict
-End Function
-
-Private Function TrustedFrameRemainingMs(ByVal started As Currency) As Long
-    Const FRAME_HITTEST_BUDGET_MS As Long = 5000
-    Dim remaining As Double
-    remaining = CDbl(FRAME_HITTEST_BUDGET_MS) - socket_.elapsedMs(started)
-    If remaining < 1# Then RaiseTrustedHitTestIndeterminate "frame-hit-test-budget-exhausted"
-    TrustedFrameRemainingMs = CLng(Fix(remaining))
-End Function
-
-Private Function TrustedFrameParentId(ByVal childCtx As String, _
-                                      ByVal started As Currency) As String
-    Dim params As New Dictionary
-    params.Add "root", childCtx
-    params.Add "maxDepth", 0
-    Dim raw As String
-    raw = ExecuteBiDiCommand("browsingContext.getTree", params, True, _
-                             allowAmbiguousRetry:=False, allowRecoveryRetry:=False, _
-                             allowContextRetarget:=False, _
-                             commandTimeoutMs:=TrustedFrameRemainingMs(started))
-
-    Dim parsed As Object: Set parsed = ValidateProtocolResponse(raw, "browsingContext.getTree")
-    Dim roots As Object: Set roots = GetPathObject(parsed, "result.contexts")
-    If roots Is Nothing Then RaiseTrustedHitTestIndeterminate "missing-context-tree"
-    If Not TypeOf roots Is Collection Then RaiseTrustedHitTestIndeterminate "invalid-context-tree"
-    If roots.Count <> 1 Then RaiseTrustedHitTestIndeterminate "unexpected-context-tree-count"
-
-    Dim v As Variant
-    Assign v, GetPathValue(parsed, "result.contexts.0.context")
-    If VarType(v) <> vbString Then RaiseTrustedHitTestIndeterminate "invalid-child-context-id"
-    If StrComp(CStr(v), childCtx, vbBinaryCompare) <> 0 Then _
-        RaiseTrustedHitTestIndeterminate "child-context-mismatch"
-
-    Assign v, GetPathValue(parsed, "result.contexts.0.parent")
-    If VarType(v) <> vbString Then RaiseTrustedHitTestIndeterminate "parent-context-unavailable"
-    TrustedFrameParentId = CStr(v)
-    If Len(TrustedFrameParentId) = 0 Or StrComp(TrustedFrameParentId, childCtx, vbBinaryCompare) = 0 Then _
-        RaiseTrustedHitTestIndeterminate "invalid-parent-context-id"
-End Function
-
-Private Function TrustedFrameOwnerSharedId(ByVal parentCtx As String, _
-                                            ByVal childCtx As String, _
-                                            ByVal started As Currency) As String
-    Dim locatorValue As New Dictionary: locatorValue.Add "context", childCtx
-    Dim locator As New Dictionary: locator.Add "type", "context": locator.Add "value", locatorValue
-    Dim params As New Dictionary: params.Add "context", parentCtx: params.Add "locator", locator
-
-    ' The Context Locator identifies the actual container node in the parent
-    ' document. An XPath/URL/frame-index fallback could select a different frame.
-    Dim raw As String
-    raw = ExecuteBiDiCommand("browsingContext.locateNodes", params, True, _
-                             allowAmbiguousRetry:=False, allowRecoveryRetry:=False, _
-                             allowContextRetarget:=False, _
-                             commandTimeoutMs:=TrustedFrameRemainingMs(started))
-    Dim parsed As Object: Set parsed = ValidateProtocolResponse(raw, "browsingContext.locateNodes")
-    Dim nodes As Object: Set nodes = GetPathObject(parsed, "result.nodes")
-    If nodes Is Nothing Then RaiseTrustedHitTestIndeterminate "missing-frame-owner-nodes"
-    If Not TypeOf nodes Is Collection Then RaiseTrustedHitTestIndeterminate "invalid-frame-owner-nodes"
-    If nodes.Count <> 1 Then RaiseTrustedHitTestIndeterminate "frame-owner-not-unique"
-    If GetPathString(parsed, "result.nodes.0.type") <> "node" Then _
-        RaiseTrustedHitTestIndeterminate "invalid-frame-owner-node-type"
-
-    Dim v As Variant
-    Assign v, GetPathValue(parsed, "result.nodes.0.sharedId")
-    If VarType(v) <> vbString Then RaiseTrustedHitTestIndeterminate "invalid-frame-owner-shared-id"
-    TrustedFrameOwnerSharedId = CStr(v)
-    If Len(TrustedFrameOwnerSharedId) = 0 Then RaiseTrustedHitTestIndeterminate "empty-frame-owner-shared-id"
-End Function
-
-Private Function TrustedFrameParentVerdict(ByVal parentCtx As String, _
-                                            ByVal ownerRef As String, _
-                                            ByVal pointJson As String, _
-                                            ByVal started As Currency) As String
-    Dim args As New Collection
-    args.Add NewElementReference(ownerRef)
-    args.Add NewLocalValue("string", pointJson)
-    Dim target As New Dictionary: target.Add "context", parentCtx
-    Dim remaining As Long: remaining = TrustedFrameRemainingMs(started)
-    Dim params As New Dictionary
-    params.Add "target", target
-    params.Add "arguments", args
-    params.Add "functionDeclaration", WrapInSafetyShell(TrustedParentHitTestJs(), remaining)
-    params.Add "awaitPromise", True
-
-    ' Use the same Safety Shell contract as CallScript, but bind this intermediate
-    ' read to the exact parent: a normal main-context retarget/recovery must not
-    ' carry the old owner reference or coordinates over to another tab.
-    Dim raw As String
-    raw = ExecuteBiDiCommand("script.callFunction", params, True, _
-                             allowAmbiguousRetry:=False, allowRecoveryRetry:=False, _
-                             allowContextRetarget:=False, _
-                             commandTimeoutMs:=TrustedFrameRemainingMs(started))
-    Dim parsed As Object: Set parsed = ValidateProtocolResponse(raw, "script.callFunction")
-    If GetPathString(parsed, "result.type") <> "success" Then _
-        RaiseTrustedHitTestIndeterminate "parent-script-not-successful"
-    Dim result As Object: Set result = UnwrapSafetyShell(parsed, "script.callFunction")
-    Dim v As Variant
-    Assign v, GetPathValue(result, "value")
-    If VarType(v) <> vbString Then RaiseTrustedHitTestIndeterminate "invalid-parent-hit-test-verdict"
-    TrustedFrameParentVerdict = CStr(v)
 End Function
 
 Private Function IsZeroBoxMiss(ByVal missReason As String) As Boolean
@@ -5908,71 +5756,27 @@ Private Function WaitTrustedTargetLayout(ByVal contextId As String, _
                   " | polls=" & CStr(polls) & " | budgetMs=" & CStr(budgetMs)
 End Function
 
-' Both the local and ancestor checks use document-level hit testing before
-' descending exposed Shadow Roots. Testing only a ShadowRoot can miss a page overlay.
-Private Function TrustedHitTestCommonJs() As String
-    Dim js As String
-    js = "const deepHit=(x,y)=>{let n=document.elementFromPoint(x,y),g=0;"
-    js = js & "while(n&&n.shadowRoot&&g++<10){const d=n.shadowRoot.elementFromPoint(x,y);if(!d||d===n)break;n=d;}return n;};"
-    js = js & "const miss=(n)=>{if(!n)return 'hit=0;no-element';"
-    js = js & "const c=(typeof n.className==='string')?n.className.trim().split(/\s+/).slice(0,2).join('.'):'';"
-    js = js & "const l=String((n.getAttribute&&n.getAttribute('aria-label'))||n.textContent||'').slice(0,200)"
-    js = js & ".replace(/\s+/g,' ').replace(/[|;]/g,'/').trim().slice(0,30);"
-    js = js & "return 'hit=0;covered;'+n.tagName+(n.id?'#'+n.id:'')+(c?'.'+c:'')+(l?' ['+l+']':'');};"
-    js = js & "const pass=(x,y)=>(window===window.top?'hit=1':'hit=frame;'+JSON.stringify([x,y]));"
-    TrustedHitTestCommonJs = js
-End Function
-
 Private Function HitTestJs() As String
     Dim js As String
-    js = "const e=arguments[0]; if(!e||!e.isConnected)throw new Error('STALE_ELEMENT'); "
-    js = js & "e.scrollIntoView({block:'center',inline:'center',behavior:'instant'}); "
-    ' A detached node after scrollIntoView must still take the existing stale retry path.
-    js = js & "if(!e.isConnected)throw new Error('STALE_ELEMENT'); "
+    js = "const e=arguments[0]; e.scrollIntoView({block:'center',inline:'center',behavior:'instant'}); "
+    ' Detached-node check after scrollIntoView: a node removed before or during the scroll would
+    ' otherwise report zero-box and wait the full layout budget; STALE_ELEMENT routes it to the
+    ' existing re-resolve path in ExecuteBaseAction.
+    js = js & "if(!e||!e.isConnected)throw new Error('STALE_ELEMENT'); "
     js = js & "if(window.__vbaIdleProbe) window.__vbaIdleProbe.lastMutationTs = performance.now(); "
     js = js & "const r=e.getBoundingClientRect(); if(!(r.width>0||r.height>0)) return 'hit=0;zero-box'; "
-    ' Preserve the first-rect in-view center used by the original trusted click.
-    js = js & "const f=e.getClientRects()[0]||r, cx=Math.floor((Math.max(0,f.left)+Math.min(innerWidth,f.right))/2), "
-    js = js & "cy=Math.floor((Math.max(0,f.top)+Math.min(innerHeight,f.bottom))/2); "
-    js = js & TrustedHitTestCommonJs()
-    js = js & "const top=deepHit(cx,cy); "
+    js = js & "const cx=Math.round(r.left+r.width/2), cy=Math.round(r.top+r.height/2); "
+    js = js & "let top=document.elementFromPoint(cx,cy); "
+    js = js & "let g=0; while(top&&top.shadowRoot&&g++<10){const d=top.shadowRoot.elementFromPoint(cx,cy); if(!d||d===top)break; top=d;} "
     js = js & "const within=(n)=>{let x=n,h=0;while(x&&h++<20){if(x===e||e.contains(x))return true;"
     js = js & "const r=x.getRootNode?x.getRootNode():null;if(r&&r.host){x=r.host;continue;}break;}return false;}; "
-    ' Same-origin and cross-origin iframe ancestors now use the SAME BiDi path.
-    ' The local hit alone is not a permission to dispatch inside a child context.
-    js = js & "if(within(top))return pass(cx,cy);return miss(top);"
+    js = js & "if(!top) return 'hit=0;no-element'; if(within(top)) return 'hit=1'; "
+    ' Covered: short front-element description only (tag#id.class [label]).
+    js = js & "const c=(typeof top.className==='string')?top.className.trim().split(/\s+/).slice(0,2).join('.'):''; "
+    js = js & "const l=String((top.getAttribute&&top.getAttribute('aria-label'))||top.textContent||'').slice(0,200)"
+    js = js & ".replace(/\s+/g,' ').replace(/[|;]/g,'/').trim().slice(0,30); "
+    js = js & "return 'hit=0;covered;'+top.tagName+(top.id?'#'+top.id:'')+(c?'.'+c:'')+(l?' ['+l+']':'');"
     HitTestJs = js
-End Function
-
-Private Function TrustedParentHitTestJs() As String
-    Dim js As String
-    js = "const q=arguments[0],bad=(reason)=>'hit=?;'+reason;let point;"
-    js = js & "try{point=JSON.parse(arguments[1]);}catch(_){return bad('invalid-frame-point');}"
-    js = js & "if(!Array.isArray(point)||point.length!==2||!point.every(Number.isFinite))return bad('invalid-frame-point');"
-    js = js & "if(!q||!q.isConnected||q.ownerDocument!==document||!['iframe','frame'].includes(q.localName))return bad('invalid-frame-owner');"
-
-    ' BiDi pointer dispatch can miss the target in a scaled iframe even when
-    ' the mapped hit-test point is correct. Allow only ordinary layouts and
-    ' translations; reject scale, zoom, rotation, skew, perspective and 3D.
-    ' Examine composed ancestors too, because they may supply the transform.
-    js = js & "let g=0;for(let n=q;n;){if(++g>256)return bad('frame-ancestor-limit');const s=getComputedStyle(n);"
-    js = js & "if((s.zoom&&s.zoom!=='normal'&&Number(s.zoom)!==1)||(s.perspective&&s.perspective!=='none')||(s.rotate&&s.rotate!=='none'&&s.rotate!=='0deg')||(s.scale&&s.scale!=='none'&&s.scale!=='1'))return bad('unsupported-transform');"
-    js = js & "if(s.transform&&s.transform!=='none'){const m=new DOMMatrixReadOnly(s.transform);"
-    js = js & "if(!m.is2D||Math.abs(m.b)>1e-8||Math.abs(m.c)>1e-8||Math.abs(m.a-1)>1e-8||Math.abs(m.d-1)>1e-8)return bad('unsupported-transform-or-scale');}"
-    js = js & "n=n.assignedSlot||n.parentElement||n.getRootNode().host||null;}"
-    js = js & "const b=q.getBoundingClientRect(),s=getComputedStyle(q);"
-    js = js & "if(q.offsetWidth<=0||q.offsetHeight<=0||b.width<=0||b.height<=0)return bad('invalid-frame-box');"
-    js = js & "const kx=b.width/q.offsetWidth,ky=b.height/q.offsetHeight;"
-    js = js & "const x=b.left+(q.clientLeft+(parseFloat(s.paddingLeft)||0)+point[0])*kx;"
-    js = js & "const y=b.top+(q.clientTop+(parseFloat(s.paddingTop)||0)+point[1])*ky;"
-    js = js & "if(!Number.isFinite(x)||!Number.isFinite(y))return bad('invalid-frame-point');"
-    js = js & TrustedHitTestCommonJs()
-    js = js & "const front=deepHit(x,y);if(front===q)return pass(x,y);"
-    ' If hit testing stops at the owner's own Shadow host (closed or otherwise
-    ' inaccessible root), a miss is not proven; never choose synthetic fallback.
-    js = js & "let root=q.getRootNode(),h=0;while(root&&root.host&&h++<20){if(front===root.host)return bad('frame-shadow-boundary');root=root.host.getRootNode();}"
-    js = js & "return miss(front);"
-    TrustedParentHitTestJs = js
 End Function
 
 Private Sub LogTrustedHitMiss(ByVal missReason As String, ByVal allowSyntheticFallback As Boolean)
@@ -11385,7 +11189,7 @@ Public Sub StopAndSaveDiscoveryLog(Optional ByVal filePath As String = ".\discov
         End If
         If m_captureUserActions Then
             stm.writeText "LEGEND | [USER-ACTION] records opt-in manual pointerdown/click/focusin/change event snapshots with target/actionable/ancestor/child/shadowHost clues. These are not verified XPaths; closed Shadow Roots may be opaque and ctx may change after navigation. " & vbCrLf
-            stm.writeText "LEGEND | Typed input contents are NEVER collected by this observer: valueLen= carries character counts only. For INPUT types button/submit/reset/image, the displayed value attribute may be recorded (max 96 chars); other INPUT values are shown as (len=N). On select change, selectedText= can include page-defined option labels, which may contain personal information. Unknown attribute values are omitted; only data-testid, data-test, data-qa, data-cy, and date-shaped data-iso expose data-* values (capped); other data-* attributes retain names only. class= keeps up to 96 chars of whole class names (a trailing ... means more names follow) on target, actionable, dialog, shadowHost and ancestors; a bare class means the value was left out (child elements, or no room in the line). URL attributes/frameUrl are resolved against the page base URL (where applicable), sanitized to origin+pathname, and capped; query and fragment are omitted. These are NOT literal DOM attributes. " & vbCrLf
+            stm.writeText "LEGEND | Typed input contents are NEVER collected by this observer: valueLen= carries character counts only. For INPUT types button/submit/reset/image, the displayed value attribute may be recorded (max 96 chars); other INPUT values are shown as (len=N). On select change, selectedText= can include page-defined option labels, which may contain personal information. Unknown attribute values are omitted; only data-testid, data-test, data-qa, data-cy, and date-shaped data-iso expose data-* values (capped); other data-* attributes retain names only. URL attributes/frameUrl are resolved against the page base URL (where applicable), sanitized to origin+pathname, and capped; query and fragment are omitted. These are NOT literal DOM attributes. " & vbCrLf
             stm.writeText "LEGEND | SELECT: selectedText on event=pointerdown is the choice BEFORE the list opens; on event=change or event=click it is the choice after picking. Re-picking the current value fires no change event, so an event=click line with selectedText and no change means the value stayed as shown (re-picked, or the list was closed without a new choice)." & vbCrLf
             stm.writeText "LEGEND | When document.open/write replaces a document (for example an iframe filled by its parent page), the observer restores its own listeners inside the page. rehooks= in [USER-ACTION-STATS] counts only the rehooks requested by the wrapper, not these." & vbCrLf
             stm.writeText "LEGEND | frameUrl is read from page document location and may switch to a writer URL after document.open(). ctxUrl is the first observed NAV/DCL URL for the active READY realm, retained through same-realm rewrites (not a fresh getTree URL). READY uses ctxUrl=(pending) until its realm's first observed DCL. Resolve frames by ctx and verify live browsingContext.getTree before replay; never use frameUrl alone. Child option[selected] is an HTML default attribute; current SELECT choice comes from selectedText/selectedCount. " & vbCrLf
@@ -11433,7 +11237,6 @@ Public Sub StopAndSaveDiscoveryLog(Optional ByVal filePath As String = ".\discov
         stm.writeText "LEGEND | [SPA-SIGNAL-ARM/HIT]=completion-signal gate (type=dom|net|vis; Arm*Signal APIs). A HIT opens the gate and resets the consensus stability window. dom/vis quietAtHit is measured on the poll that detects the hit (~100ms). net HITs are event-triggered between polls, so quietAtHit=unknown; lastPolledQuietMs/sampleAgeMs are diagnostic samples only and MUST NOT be treated as quiet at the network event. [SPA-NET-TO-CONTENT] is the earliest content mutation at/after the armed net response's completion lower bound. A response completes within [lo, hi]: lo = request timings responseEnd (header receipt for streamed bodies), hi = event arrival mapped to the page clock. relation=AFTER (mutation after hi) or INDETERMINATE (inside the interval; order not determinable); delayMs=min..max is completion-to-mutation delay, widthMs=hi-lo; observedMs is only HIT-to-poll observation delay; owner is not asserted. Gated waits carry signal=<armed types> on BEGIN and hit|miss on END." & vbCrLf
         stm.writeText "LEGEND | A net arm rejects responses whose socket arrival predates ARM ([SPA-SIGNAL-STALE-SKIP]) and ignores OPTIONS by default ([SPA-SIGNAL-METHOD-SKIP]); requestMethod can restrict to a specific method. These checks do not prove a post-arm response was caused by the intended action." & vbCrLf
         stm.writeText "LEGEND | UseTrustedClick=True: [TRUSTED-HITTEST] hit=0 reason=zero-box means the target had no layout box. [TRUSTED-HITTEST-WAIT] shows the bounded re-test (outcome=laid-out: trusted click sent; timeout: node-addressed synthetic fallback follows; changed: the new miss reason, e.g. covered, is handled as usual)." & vbCrLf
-        stm.writeText "LEGEND | [TRUSTED-FRAME-HITTEST] reports ancestor depth and elapsed time for the cross-context hit-test; outcome=blocked is a confirmed miss, outcome=indeterminate must not trigger synthetic fallback. Protocol/transport errors propagate; no URL/index approximation is used." & vbCrLf
         stm.writeText "LEGEND | A net arm rejects responses from another or empty browsing context ([SPA-SIGNAL-CTX-MISS]); ArmNetworkSignal allowContextless:=True additionally accepts empty-context (e.g. Web Worker) responses, logged as ctx=(empty) | contextlessOptIn=true | attribution=unverified because such a HIT cannot be tied to the owner tab." & vbCrLf
         stm.writeText "LEGEND | If a net HIT occurs before SPA-WAIT-BEGIN, the net gate is already open when the wait starts. The wait's stability window starts at SPA-WAIT-BEGIN (after the HIT), so no separate HIT reset is needed. SPA-NET-TO-CONTENT is NOT measured for such a HIT. Completion then relies on the idle/DOM-quiet/probe state observed during the wait; the net gate itself does NOT link that HIT to any specific render." & vbCrLf
         stm.writeText "LEGEND | For dom signals, count= is the cumulative number of MutationRecords observed by the armed MutationObserver from ARM until the polling cycle that first detects the HIT. The observer watches the subtree of the single target node resolved at ARM (the FIRST node matched by xpath=). Attribute mutations are included only when the ARM line shows attributes=true. count= is NOT the number of matched elements, rendered rows, page-wide mutations, or mutations attributable only to the subsequent action." & vbCrLf
@@ -11450,7 +11253,135 @@ Public Sub StopAndSaveDiscoveryLog(Optional ByVal filePath As String = ".\discov
             stm.writeText "LEGEND | [BODY-STATS] summarizes captured/normalized/compacted/truncated/miss/skip outcomes for quick review; detailed [BODY], [BODY-SKIP], and [BODY-MISS] lines remain authoritative." & vbCrLf
         End If
         stm.writeText vbCrLf
-        stm.writeText "=== ANALYSIS REQUEST (for AI) ===" & vbCrLf & "Produce: 1) ignore/block patterns  2) wait-time assessment" & vbCrLf & "3) settle-to-render suspicion  4) manual action reconstruction" & vbCrLf & "Safety: prefer IGNORE over BLOCK; never block app-code/auth hosts." & vbCrLf & "Full method & rules: DISCOVERY_LOG_FORMAT.md" & vbCrLf
+        stm.writeText "=== ANALYSIS REQUEST (for AI) ===" & vbCrLf
+        If m_captureUserActions Then
+            stm.writeText "Using ONLY the data in this log, produce four things for THIS site:" & vbCrLf
+        Else
+            stm.writeText "Using ONLY the data in this log, produce three things for THIS site:" & vbCrLf
+        End If
+        stm.writeText vbCrLf
+        stm.writeText "1) Network config suggestions" & vbCrLf
+        stm.writeText "   - IGNORE (bidi.AddIdleIgnoreNetworkPattern): background telemetry / high-freq APIs that" & vbCrLf
+        stm.writeText "     should NOT gate the SPA idle wait. IGNORE is non-destructive (the request still fires)," & vbCrLf
+        stm.writeText "     so it is the safe default for first-party telemetry (e.g. /log, generate_204, autocomplete)." & vbCrLf
+        stm.writeText "   - BLOCK (bidi.ExecuteEnableResourceBlocking): ONLY requests safe to kill (third-party" & vbCrLf
+        stm.writeText "     ads/analytics/trackers, or bulk resources not needed). BLOCK is page-altering. NEVER block" & vbCrLf
+        stm.writeText "     hosts that also serve app code/content (e.g. a CDN serving the page's JS), auth/SSO" & vbCrLf
+        stm.writeText "     endpoints, or anything page logic depends on. If unsure -> IGNORE, not BLOCK." & vbCrLf
+        stm.writeText "   - Derive patterns from URLs ACTUALLY seen below (do not guess). '*' = wildcard ""contains"";" & vbCrLf
+        stm.writeText "     no '*' = literal substring. Do not over-broaden (use ""/log?"" literal, NOT ""*/log*"", which" & vbCrLf
+        stm.writeText "     would also match /login). Match what was observed (e.g. generate_204, not gen_204)." & vbCrLf
+        stm.writeText "     Timeline [REQ]/[RES] normalized keys preserve query parameter names but strip values (except" & vbCrLf
+        stm.writeText "     rpcids and operation-name action values), so patterns such as year= can be derived without" & vbCrLf
+        stm.writeText "     exposing the original query value." & vbCrLf
+        stm.writeText "     [SUPPRESSED] intentionally aggregates more coarsely by normalized host+path plus query presence" & vbCrLf
+        stm.writeText "     only; use [REQ]/[RES] when query parameter names matter for a suggested pattern." & vbCrLf
+        stm.writeText vbCrLf
+        stm.writeText "2) Wait-time assessment" & vbCrLf
+        stm.writeText "   - Consensus uses current network-idle + DOM-quiet>=minStableMs AND a poll-based" & vbCrLf
+        stm.writeText "     stable-window timer. stableWindowMs begins at the first sampled poll that satisfies the" & vbCrLf
+        stm.writeText "     combined condition after WAIT-BEGIN or after any false poll / explicit reset; unsampled" & vbCrLf
+        stm.writeText "     time never contributes to the confirmation window. Explicit resets include" & vbCrLf
+        stm.writeText "     dom/vis HIT; net HIT at the first poll that observes it, not its event timestamp;" & vbCrLf
+        stm.writeText "     probe READY/RECOVERED; navigation reset; probe missing/unhealthy detection." & vbCrLf
+        stm.writeText "     Because the true threshold crossing occurs between polls, stableWindowMs is NOT an exact" & vbCrLf
+        stm.writeText "     post-threshold dwell time or a safety margin. Its amount above minStableMs is largely" & vbCrLf
+        stm.writeText "     polling phase/overshoot. Do NOT rank or tune waits from that difference." & vbCrLf
+        stm.writeText "   - Probe health is fail-safe. Every SPA stability evaluation requires a freshly verified healthy" & vbCrLf
+        stm.writeText "     probe sample; navigation/unsampled periods contribute NO stability evidence. INITIALIZING/READY" & vbCrLf
+        stm.writeText "     is normal first-use/new-document setup. UNHEALTHY/RECOVERED is reserved for a probe already" & vbCrLf
+        stm.writeText "     verified healthy in the same document. READY/RECOVERED restart the full confirmation window." & vbCrLf
+        stm.writeText "     At WAIT-END, probeHealthy=true is required for a trustworthy STABLE; otherwise flag error-state." & vbCrLf
+        stm.writeText "   - detectedUnhealthyMs starts at the first OBSERVED unhealthy sample, not at the unknown instant the" & vbCrLf
+        stm.writeText "     probe may actually have disappeared. probeInitializations/probeRecoveries are diagnostics, not" & vbCrLf
+        stm.writeText "     failures by themselves. Do not infer total probe-absence duration from detectedUnhealthyMs." & vbCrLf
+        stm.writeText "   - Check elapsedMs vs maxTimeoutMs (headroom). Any TIMEOUT/HALT = wait too short or a real stall." & vbCrLf
+        stm.writeText "   - Discovery recording keeps GLOBAL network.responseCompleted subscribed through navigation URL-stability." & vbCrLf
+        stm.writeText "     Use [REQ-UNPAIRED] open-at-end/other to classify remaining unmatched request hops." & vbCrLf
+        stm.writeText "   - Long elapsed caused by slow server responses is NOT a threshold problem; do not raise" & vbCrLf
+        stm.writeText "     minStableMs for that. Infer server latency from the timestamp gaps between consecutive" & vbCrLf
+        stm.writeText "     [RES]/[NAV] lines (per-request dur is not recorded; see LEGEND)." & vbCrLf
+        stm.writeText "   - Gated waits ([SPA-WAIT-BEGIN] carries signal=): a TIMEOUT with signal=..:miss is NOT a" & vbCrLf
+        stm.writeText "     threshold problem -- do not suggest raising minStableMs for it; fix the armed selector/" & vbCrLf
+        stm.writeText "     pattern or the action instead. For vis HITs, quietAtHit is measured at poll time. For" & vbCrLf
+        stm.writeText "     net HITs, quietAtHit=unknown by design: lastPolledQuietMs/sampleAgeMs are stale-sample" & vbCrLf
+        stm.writeText "     diagnostics only and MUST NOT be used to infer a settle-to-render gap. If a" & vbCrLf
+        stm.writeText "     [SPA-NET-TO-CONTENT] line exists, delayMs=min..max bounds the delay from response completion" & vbCrLf
+        stm.writeText "     to the first content mutation; relation=INDETERMINATE means the order itself is not determinable." & vbCrLf
+        stm.writeText "     observedMs is only the later poll-observation delay and may be much larger when polling or" & vbCrLf
+        stm.writeText "     recorder-queue work is delayed. A delayMs max near/above minStableMs is a warning/uncertain" & vbCrLf
+        stm.writeText "     zone, not proof of early completion. Prefer a stable content/visibility gate or a larger" & vbCrLf
+        stm.writeText "     per-action minStableMs when capture correctness matters. For dom HITs, quietAtHit is" & vbCrLf
+        stm.writeText "     structurally near zero because the hit itself is a mutation." & vbCrLf
+        stm.writeText vbCrLf
+        stm.writeText "3) Settle-to-render suspicion check (early-STABLE warning; the tool pre-computes this)" & vbCrLf
+        stm.writeText "   - The tool already emits these advisory markers; you do NOT re-derive them by pairing:" & vbCrLf
+        stm.writeText "     [SPA-CONSENSUS-SUSPECT] = this wait hit STABLE while a tracked json/API it saw produced" & vbCrLf
+        stm.writeText "       no content render -> treat that STABLE as possibly premature (NOT clean for capture)." & vbCrLf
+        stm.writeText "     [SPA-CONSENSUS-UNRESOLVED] = the render order could not be determined from the network" & vbCrLf
+        stm.writeText "       completion interval (INDETERMINATE) or observation window (UNOBSERVED); not a suspect." & vbCrLf
+        stm.writeText "     [SPA-CARRYOVER-NOTE] = the immediately next wait in the same browsing context then showed a content render that MAY be" & vbCrLf
+        stm.writeText "       the previous action's delayed paint. It is a heads-up, not an attribution." & vbCrLf
+        stm.writeText "   - Deliberately NOT provided: an exact OWNER-ATTRIBUTED settle-to-render gap or a pairing" & vbCrLf
+        stm.writeText "     proving which json produced which render. Network completion is an interval, not a point:" & vbCrLf
+        stm.writeText "     [SPA-NET-TO-CONTENT] gives a delay range for an explicitly armed net signal, and" & vbCrLf
+        stm.writeText "     owner=not-asserted remains important." & vbCrLf
+        stm.writeText "   - The check is adjacent-wait only: a hint lives for exactly ONE following wait, so a SUSPECT" & vbCrLf
+        stm.writeText "     with no NOTE in the very next wait is not chased further. Absence of a NOTE is not 'safe'." & vbCrLf
+        stm.writeText "   - Absence of [SPA-CONSENSUS-SUSPECT] does NOT prove render safety, especially when the relevant" & vbCrLf
+        stm.writeText "     json/API response or net HIT occurred before SPA-WAIT-BEGIN. BODY STORE presence proves capture," & vbCrLf
+        stm.writeText "     not response-to-render timing; do not use BODY ordering in this saved log as temporal proof." & vbCrLf
+        stm.writeText "   - Before treating a SUSPECT firstJson as render-producing work, check whether it looks like" & vbCrLf
+        stm.writeText "     telemetry/beacon/browser-metadata traffic. If so, prefer an IGNORE suggestion for that" & vbCrLf
+        stm.writeText "     observed endpoint; idle=skip responses do not create SUSPECT state." & vbCrLf
+        stm.writeText "   - For an app/content API SUSPECT/NOTE (do NOT just raise minStableMs on an ungated wait):" & vbCrLf
+        stm.writeText "     re-run with an explicit gate from observed lines to confirm and to get the real timing --" & vbCrLf
+        stm.writeText "       bidi.ArmContentSignal ""<a stable, value-identifying xpath informed by [SPA-ACT]>""" & vbCrLf
+        stm.writeText "       and/or bidi.ArmNetworkSignal ""<substring of the SUSPECT's firstJson key>""." & vbCrLf
+        stm.writeText "     [SPA-ACT] is sampled/coalesced rather than exhaustive; avoid dynamic IDs when the log" & vbCrLf
+        stm.writeText "     shows them changing across otherwise similar UI states. Prefer stable attributes." & vbCrLf
+        stm.writeText "     With net+content armed, the HITs provide cleaner action-scoped evidence than ungated inference," & vbCrLf
+        stm.writeText "     but they still do NOT prove that a specific network response caused a specific render." & vbCrLf
+        stm.writeText "     Fallback: on a net-armed wait with no stable DOM selector, an observed" & vbCrLf
+        stm.writeText "     NET-TO-CONTENT delayMs max near/above minStableMs can justify a more conservative per-action" & vbCrLf
+        stm.writeText "     minStableMs, but include poll uncertainty rather than treating observedMs as exact." & vbCrLf
+        stm.writeText "   - Beware a stale render tripping a naive gate: arming a bare content xpath can HIT on the" & vbCrLf
+        stm.writeText "     PREVIOUS action's late paint. Prefer a value-identifying selector for the expected content." & vbCrLf
+        stm.writeText vbCrLf
+        stm.writeText "Per-line features to use: id (same id across a redirect chain), key (normalized endpoint)," & vbCrLf
+        stm.writeText "idle (skip|track), [SPA-ACT] (sampled/coalesced DOM mutation evidence), [SUPPRESSED] (filtered-noise tally aggregated by normalized host+path plus query presence; each key carries idle=skip|track)." & vbCrLf
+        stm.writeText "Exact-value rule for automation code: normalized URL key= entries such as name= may have had their values stripped; [NAV] fragments are redacted, and valueLen= is not input text." & vbCrLf
+        stm.writeText "Use [NAV-TARGET] when present for the caller-supplied navigation URL. For any missing URL values, fragments, or typed input text, ASK THE USER; do not silently omit, substitute, or infer them." & vbCrLf
+        If m_bodyCaptureRequested Or m_requestBodyCaptureRequested Then
+            stm.writeText "If BODY STORE is present, correlate RESPONSE to [RES] and REQUEST to [REQ] by the same ShortId + key. Treat [BODY-SKIP]/[BODY-MISS] as capture outcomes, not evidence that the HTTP body was empty. With default patterns, child-frame/cross-site/unknown-scope JSON is intentionally skipped; explicit body patterns are an opt-in allow-list override." & vbCrLf
+        stm.writeText "For multiplexed POST endpoints that reuse the same normalized key, one captured BODY is only one call sample. If additional calls are [BODY-SKIP] reason=cap or unselected, do NOT assume they used the same operation, payload, or response semantics." & vbCrLf
+            stm.writeText "A BODY with normalized=True is a canonical AI-oriented representation, not byte-for-byte raw. Small framed bodies below losslessSourceMaxChars are normalized without lossy sampling (compacted=False). compacted=True means some detail may be summarized/sampled; <LONG_STRING len=N>, __ai_omitted_items, and __ai_omitted_members explicitly mark that loss. __ai_envelope__=json-frames marks normalized XSSI/length-framed JSON, and __ai_embedded_json__ marks a JSON string expanded structurally; do not infer omitted values." & vbCrLf
+            stm.writeText "Use [BODY-STATS] as the quick outcome summary before inspecting individual BODY records." & vbCrLf
+        End If
+        If m_captureUserActions Then
+            stm.writeText vbCrLf & "4) Reconstruct manual actions from [USER-ACTION] as unverified hints" & vbCrLf
+            stm.writeText "   - Use element/ancestor/child/shadowHost attributes and visible text as locator candidates; verify against the live DOM and beware hidden duplicates." & vbCrLf
+            stm.writeText "   - An id that looks generated (UUID-like, long hex, or long digit runs) may change on every page load; prefer visible text or stable attributes for such elements." & vbCrLf
+            stm.writeText "   - Recorded clicks are real (trusted) mouse clicks, but ExecuteClick defaults to a synthetic element.click(). If a replayed click does not produce the change the recording shows after its CONFIRM ([SPA-ACT]/[NAV]), set bidi.UseTrustedClick = True for that click." & vbCrLf
+            stm.writeText "   - href/src in [USER-ACTION] are resolved and sanitized, not literal DOM attributes. Never build an exact @href XPath from them; prefer ancestor IDs, visible text, or a distinctive path segment verified against the live DOM." & vbCrLf
+            stm.writeText "   - Treat valueLen as a length only. selectedText is the capped visible label of a select choice (not its value attribute); review for personal data. Ask the user for exact typed input values and any full URLs required by replay." & vbCrLf
+            stm.writeText "   - Only controls the user operated are logged. Values left at their defaults (year, range, options) are NOT in this log. If such a value affects the result, ASK THE USER; do not infer it from calendar labels or button text." & vbCrLf
+            stm.writeText "   - A change event may fire on blur, during or after the next pointerdown. Infer editing order using earlier focusin/pointerdown clues and context; do not treat change order as keystroke order." & vbCrLf
+            stm.writeText "   - For iframe actions, use ctx and ctxUrl as context hints; frameUrl may become a writer URL after document.open(), and neither URL alone proves a frame locator. Verify the live context tree before replay; a frameUrl does not form a cross-frame XPath. Timing proximity alone does not prove causality." & _
+                          IIf(m_capturePopupActions, " Popup/new-tab actions are covered only for contexts listed by [USER-ACTION-SCOPE] status=added; switch to that ctx before replaying them.", " New popup windows outside the recorder top context are not covered.") & vbCrLf
+        End If
+        If m_recPromptLineCount > 0 Then
+            stm.writeText vbCrLf & "JS dialogs ([USER-PROMPT-OPENED] lines are present) -- rules for replay code:" & vbCrLf
+            stm.writeText "   - Create the session with caps.SetUnhandledPromptBehavior svbaIgnore before driver.OpenBrowser. With the default behavior the browser dismisses the dialog before VBA can answer it." & vbCrLf
+            stm.writeText "   - The action that opens a dialog does not return until the dialog closes, so ExecuteHandleUserPrompt cannot follow it. Arm the answer immediately before that action (the action just before [USER-PROMPT-OPENED]):" & vbCrLf
+            stm.writeText "       bidi.ArmUserPromptAnswer <accepted of the matching [USER-PROMPT-CLOSED]>[, ""<prompt text>""]" & vbCrLf
+            stm.writeText "       <the action>" & vbCrLf
+            stm.writeText "       If Not bidi.WaitUserPromptAnswer() Then Debug.Print bidi.UserPromptAnswerStatus" & vbCrLf
+            stm.writeText "       bidi.DisarmUserPromptAnswer   ' also in the error handler, so no armed answer is left behind" & vbCrLf
+            stm.writeText "   - Copy accepted= only when the OPENED line shows handler=ignore. For handler=accept/dismiss the value came from the session setting; ask the user which answer is intended." & vbCrLf
+            stm.writeText "   - Pass a text only for type=prompt whose CLOSED line has userTextLen. The log carries the length only: ASK THE USER for the text." & vbCrLf
+            stm.writeText "   - ctx=other:... marks a dialog from a frame or another tab. An arm covers its tab and the frames that tab has when armed; for a dialog in another tab, pass that tab's context id as the third argument (contextId). An arm that no dialog consumes leaves the action waiting until its command timeout (Err 604) with the dialog still open." & vbCrLf
+        End If
         stm.writeText "=== END REQUEST ===" & vbCrLf
         stm.writeText "--------------------------------------------------------" & vbCrLf
 
@@ -13217,11 +13148,11 @@ Private Function NormalizeEndpointKey(ByVal Url As String) As String
 
     Dim p As Long: p = InStr(s, "://")
     If p > 0 Then s = Mid$(s, p + 3)
-    Dim Q As Long: Q = InStr(s, "?")
+    Dim q As Long: q = InStr(s, "?")
     Dim pathPart As String, queryPart As String
-    If Q > 0 Then
-        pathPart = Left$(s, Q - 1)
-        queryPart = Mid$(s, Q + 1)
+    If q > 0 Then
+        pathPart = Left$(s, q - 1)
+        queryPart = Mid$(s, q + 1)
     Else
         pathPart = s
         queryPart = ""
@@ -13229,7 +13160,7 @@ Private Function NormalizeEndpointKey(ByVal Url As String) As String
     pathPart = RedactPathAssignmentValues(pathPart)
 
     Dim keyStr As String: keyStr = pathPart
-    If Q > 0 Then
+    If q > 0 Then
         Dim queryShape As String
         queryShape = NormalizeQueryShape(queryPart)
         keyStr = keyStr & "?" & queryShape
@@ -13271,9 +13202,9 @@ Private Function NormalizeSuppressedKey(ByVal keyStr As String) As String
     ' SUPPRESSED is a frequency summary for filtered noise, not a full endpoint-shape log.
     ' Keep normalized host+path plus query presence, but omit query parameter names/values so
     ' ordering, repetition, or optional query fields do not split one noisy endpoint into many keys.
-    Dim Q As Long
-    Q = InStr(keyStr, "?")
-    If Q > 0 Then keyStr = Left$(keyStr, Q)
+    Dim q As Long
+    q = InStr(keyStr, "?")
+    If q > 0 Then keyStr = Left$(keyStr, q)
     NormalizeSuppressedKey = keyStr
 End Function
 
@@ -15184,34 +15115,6 @@ Public Sub AddIdleIgnoreNetworkPattern(ByVal urlPattern As String)
     BumpIdleFilterRevision
 End Sub
 
-' Ready-to-paste AddIdleIgnoreNetworkPattern line for one pending URL shown at CONSENSUS HALT.
-' The pattern is a literal part of the same raw URL that the probe matches. The "?" is kept so
-' that /poll? does not also match /polls/list. Returns "" when the pattern would be too broad.
-Private Function IdleIgnoreCodeLine(ByVal pendingUrl As String) As String
-    Dim pat As String, cutPos As Long, hasQuery As Boolean
-    pat = Trim$(pendingUrl)
-    cutPos = InStr(1, pat, "#", vbBinaryCompare)
-    If cutPos > 0 Then pat = Left$(pat, cutPos - 1)
-    cutPos = InStr(1, pat, "?", vbBinaryCompare)
-    If cutPos > 0 Then
-        pat = Left$(pat, cutPos - 1)
-        hasQuery = True
-    End If
-
-    cutPos = InStr(1, pat, "://", vbBinaryCompare)
-    If cutPos > 0 Then
-        pat = Mid$(pat, cutPos + 3)
-        cutPos = InStr(1, pat, "/", vbBinaryCompare)
-        If cutPos = 0 Then Exit Function
-        If Len(pat) - cutPos < 2 Then Exit Function
-    ElseIf Len(pat) < 6 Then
-        Exit Function
-    End If
-
-    If hasQuery Then pat = pat & "?"
-    IdleIgnoreCodeLine = "bidi.AddIdleIgnoreNetworkPattern """ & Replace(pat, """", """""") & """"
-End Function
-
 ' Clear removes user additions; built-in defaults are restored on the next probe preparation.
 Public Sub ClearIdleFilters()
     Set m_userIgnoreSelectors = Nothing
@@ -15388,12 +15291,7 @@ Private Function GetActionJs(ByVal actionType As String) As String
         Case "click", "focus_click"
             js = js & "try { const e=arguments[0]; if(!e||!e.isConnected)throw new Error('STALE_ELEMENT'); "
             js = js & "e.scrollIntoView({block:'center'}); e.focus(); if(!e.isConnected)throw new Error('STALE_ELEMENT'); "
-            js = js & rp & "e.click(); "
-            If LCase(actionType) = "focus_click" Then
-                ' Native keys must land after the existing text; keep a selection made by the page.
-                js = js & "try{const g=getSelection();if(g&&g.modify&&!g.toString())g.modify('move','forward','documentboundary');}catch(_){} "
-            End If
-            js = js & "return true; } catch(err) { throw err; }"
+            js = js & rp & "e.click(); return true; } catch(err) { throw err; }"
                  
         Case "input"
             js = js & "try{let e=arguments[0],v=arguments[1];"
@@ -15795,7 +15693,7 @@ Private Function GetProbeJs(ByVal probeType As String) As String
             js = js & "try{p.baseObserver=new MutationObserver(p.handleMutations);p.baseObserver.observe(document,{childList:true,characterData:true,subtree:true,attributes:true});p.scanShadowRoots(document)}catch(e){p.baseObserver="
             js = js & "null;p.lastHealthError='observer:'+String(e&&e.message||e)}"
             js = js & "var __vbaMatch=function(u,pat){u=String(u||'').toLowerCase();pat=String(pat||'').toLowerCase();if(!pat)return false;if(pat.indexOf('*')<0)return u.indexOf(pat)!==-1;var a=pat.split('*'),pos=0;for(var i=0;i<a.length;i++){var q=a[i];if(!q)continue;var n=u.indexOf(q,pos);if(n<0)return false;pos=n+q.length}return true};"
-            js = js & "if(typeof window.fetch==='function'){if(legacy&&!p.fetchWrapper&&window.fetch.__vbaWrapped){p.fetchWrapper=window.fetch}else if(!(p.fetchWrapper&&window.fetch===p.fetchWrapper&&!p.fetchOriginal)){var oF=(p.fetchWrapper&&window.fetch===p.fetchWrapper&&p.fetchOriginal)?p.fetchOriginal:window.fetch;p.fetchGen=(p.fetchGen||0)+1;var myFetchGen=p.fetchGen;var fW=function(u,o){if(myFetchGen!==p.fetchGen)return oF.apply(this,arguments);var r=(typeof u==='string')?u:(u&&(u.url||u.href))||'';if((p.ignoreNetwork||[]).some((pat)=>__vbaMatch(r,pat)))return oF"
+            js = js & "if(typeof window.fetch==='function'){if(legacy&&!p.fetchWrapper&&window.fetch.__vbaWrapped){p.fetchWrapper=window.fetch}else if(!(p.fetchWrapper&&window.fetch===p.fetchWrapper&&!p.fetchOriginal)){var oF=(p.fetchWrapper&&window.fetch===p.fetchWrapper&&p.fetchOriginal)?p.fetchOriginal:window.fetch;p.fetchGen=(p.fetchGen||0)+1;var myFetchGen=p.fetchGen;var fW=function(u,o){if(myFetchGen!==p.fetchGen)return oF.apply(this,arguments);var r=(typeof u==='string')?u:(u&&u.url)||'';if((p.ignoreNetwork||[]).some((pat)=>__vbaMatch(r,pat)))return oF"
             js = js & ".apply(this,arguments);p.inflightFetchCount++;p.inflightUrlCounts.set(r,(p.inflightUrlCounts.get(r)||0)+1);var dec=()=>{p.inflightFetchCount=Math.max(0,p.inflightFetchCount-1);var n=(p.inflightUrlCounts.get(r)||0)-1;if(n<=0)p.inflightUrlCounts.delete(r);else p.inflightUrlCounts.set(r,n);uT()};try{return oF.apply(this,arguments).then((r2)=>{dec();return r2}).catch((e)=>{dec();throw e})}catch(e2){dec();throw e2}};fW.__"
             js = js & "vbaWrapped=true;fW.__vbaProbeVersion=V;fW.__vbaProbeGeneration=myFetchGen;p.fetchOriginal=oF;p.fetchWrapper=fW;window.fetch=fW}}else{p.fetchOriginal=null;p.fetchWrapper=null}"
             js = js & "if(proto){if(legacy&&!p.xhrOpenWrapper&&proto.__vbaWrapped){p.xhrOpenWrapper=proto.open;p.xhrSendWrapper=proto.send}else if(!(p.xhrOpenWrapper&&p.xhrSendWrapper&&proto.open===p.xhrOpenWrapper&&proto.send===p.xhrSendWrapper&&(!p.xhrOpenOriginal||!p.xhrSendOriginal))){var oO=(p.xhrOpenWrapper&&proto.open===p.xhrOpenWrapper&&p.xhrOpenOriginal)?p.xhrOpenOriginal:proto.open,oS=(p.xhrSendWrapper&&proto.send===p.xhrSendWrap"
@@ -16195,7 +16093,6 @@ CleanExit:
         ' retain their original codes for recovery or best-effort handling.
         On Error Resume Next
         Dim inflightDetail As String: inflightDetail = ""
-        Dim ignoreLines As String, ignoreCode As String
         If ctx.Exists("lastInflightUrls") Then
             Dim Urls As Collection: Set Urls = ctx("lastInflightUrls")
             If Not Urls Is Nothing Then
@@ -16204,10 +16101,6 @@ CleanExit:
                 For ui = 1 To urlCount
                     If ui <= 10 Then
                         inflightDetail = inflightDetail & vbCrLf & "  " & CStr(Urls(ui))
-                        ignoreCode = IdleIgnoreCodeLine(CStr(Urls(ui)))
-                        If Len(ignoreCode) > 0 And InStr(1, ignoreLines, ignoreCode, vbBinaryCompare) = 0 Then
-                            ignoreLines = ignoreLines & ignoreCode & vbCrLf
-                        End If
                     End If
                 Next ui
                 If urlCount > 10 Then
@@ -16252,13 +16145,6 @@ CleanExit:
             Debug.Print "  Pending counts: Fetch=" & pendingFetch & "; XHR=" & pendingXhr
             If Len(inflightDetail) > 0 Then
                 Debug.Print "  Pending URLs:" & inflightDetail
-                If Len(ignoreLines) > 0 Then
-                    ' Whether a request is background traffic is the user's decision: ignoring a
-                    ' data request would let the wait finish before the data arrives.
-                    Debug.Print "  If a request above is only background traffic (telemetry, polling),"
-                    Debug.Print "  copy its line below to right after bidi.ConnectTo and run again:"
-                    Debug.Print ignoreLines & "  Do NOT copy lines for requests that load page data."
-                End If
             Else
                 Debug.Print "  Pending URLs: (details unavailable)"
             End If
@@ -17222,14 +17108,7 @@ Private Sub StartDiscoveryUserActionPreload()
     js = js & "      if(!/^https?:$/.test(u.protocol))return '[non-http-url]';"
     js = js & "      return cut(scrubAttr(u.origin+u.pathname),120);"
     js = js & "      }catch(_){return '[url]';}};"
-    ' v16: class values are cut between names, never inside one. bareClass=true keeps only the attribute
-    ' name, as up to v15, so class values can never push ancestors out of the capped line.
-    js = js & "    let bareClass=false;"
-    js = js & "    const classOf=v=>{const all=v.trim().split(/\s+/),kept=[];let len=0;"
-    js = js & "      for(const c of all){if(len+c.length+1>92)break;kept.push(c);len+=c.length+1;}"
-    js = js & "      return kept.length?scrubAttr(kept.join(' '))+(kept.length<all.length?' ...':''):null;};"
     js = js & "    const attrValue=(el,a)=>{const n=a.name.toLowerCase(),v=String(a.value||'');"
-    js = js & "      if(n==='class')return bareClass||!v.trim()?null:classOf(v);"
     js = js & "      if(n==='value'){"
     js = js & "        if(el.tagName==='INPUT'&&/^(button|submit|reset|image)$/i.test(el.type||''))"
     js = js & "          return cut(scrubAttr(v),96);"
@@ -17246,8 +17125,7 @@ Private Sub StartDiscoveryUserActionPreload()
     js = js & "      const pri=['id','role','aria-label','name','type','placeholder','title','data-iso','href','for','data-testid','data-test','data-qa','data-cy'];"
     js = js & "      const rank=a=>{const n=a.name.toLowerCase(),i=pri.indexOf(n);if(i>=0)return i;if(n.startsWith('aria-'))return 20;if(/^(?:class|style|jsaction|jscontroller|jsname|jslog|jsmodel|jsdata|data-ved)$/.test(n))return 80;if(n.startsWith('data-'))return 30;return 50;};"
     js = js & "      for (const a of Array.from(el.attributes||[]).sort((x,y)=>rank(x)-rank(y))) {"
-    js = js & "        const v=attrValue(el,a);let item=' '+a.name+(v===null?'':'=""'+v.replace(/&/g,'&amp;').replace(/""/g,'&quot;').replace(/</g,'&lt;')+'""');"
-    js = js & "        if (a.name==='class' && out.length+item.length>230) item=' class';"
+    js = js & "        const v=attrValue(el,a),item=' '+a.name+(v===null?'':'=""'+v.replace(/&/g,'&amp;').replace(/""/g,'&quot;').replace(/</g,'&lt;')+'""');"
     js = js & "        if (out.length+item.length>230) { omitted++;continue; }"
     js = js & "        out+=item;"
     js = js & "      }"
@@ -17306,7 +17184,7 @@ Private Sub StartDiscoveryUserActionPreload()
     js = js & "        while(todo.length && visited<40 && children.length<4) {"
     js = js & "          const node=todo.shift(), child=node.el;visited++;"
     js = js & "          const lbl=child.getAttribute('aria-label')||((child.children.length<3)?textOf(child):'');"
-    js = js & "          if (lbl) { const b=bareClass;bareClass=true;children.push(tag(child)+' '+cut(scrub(lbl),65));bareClass=b; }"
+    js = js & "          if (lbl) children.push(tag(child)+' '+cut(scrub(lbl),65));"
     js = js & "          if(node.depth<3)for(const el of Array.from(child.children||[]).slice(0,12))todo.push({el,depth:node.depth+1});"
     js = js & "        }"
     js = js & "      } catch (_) {}"
@@ -17314,7 +17192,6 @@ Private Sub StartDiscoveryUserActionPreload()
     js = js & "      let anc=actionable.parentElement, depth=0;"
     js = js & "      while (anc && depth<3) { depth++;bits.push('ancestor'+depth+'='+tag(anc));anc=anc.parentElement; }"
     js = js & "      const line=bits.join(' | ');"
-    js = js & "      if (line.length>940 && !bareClass) { bareClass=true; try { return snap(e,kind); } finally { bareClass=false; } }"
     js = js & "      return {t:performance.now(), kind, target, actionable, line:cut(line,940), confirmed:false};"
     js = js & "    };"
     js = js & "    let seq=0,lastPointer=null,lastSelectChange=null,lastLabelClick=null;"
@@ -19673,16 +19550,16 @@ End Function
 
 Private Function JwSkipString(ByRef raw As String, ByRef b() As Byte, ByVal n As Long, _
                               ByVal c As Long, ByRef escaped As Boolean) As Long
-    Dim Q As Long, k As Long, bs As Long
-    Q = c
+    Dim q As Long, k As Long, bs As Long
+    q = c
     Do
-        Q = InStr(Q + 1, raw, """", vbBinaryCompare)
-        If Q = 0 Then
+        q = InStr(q + 1, raw, """", vbBinaryCompare)
+        If q = 0 Then
             JwSkipString = -1
             Exit Function
         End If
         bs = 0
-        k = Q - 1
+        k = q - 1
         Do While k > c
             If b(2 * k - 2) <> 92 Or b(2 * k - 1) <> 0 Then Exit Do
             bs = bs + 1
@@ -19690,8 +19567,8 @@ Private Function JwSkipString(ByRef raw As String, ByRef b() As Byte, ByVal n As
         Loop
         If (bs Mod 2) = 0 Then Exit Do
     Loop
-    escaped = (InStr(1, Mid$(raw, c + 1, Q - c - 1), "\", vbBinaryCompare) > 0)
-    JwSkipString = Q + 1
+    escaped = (InStr(1, Mid$(raw, c + 1, q - c - 1), "\", vbBinaryCompare) > 0)
+    JwSkipString = q + 1
 End Function
 
 Private Function JwSkipValue(ByRef raw As String, ByRef b() As Byte, ByVal n As Long, ByVal c As Long) As Long
