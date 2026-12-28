@@ -2,7 +2,7 @@ Attribute VB_Name = "BiDi_Sample"
 Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
-' Version 8.7 / MIT License / Copyright (c) hanamichi77777
+' Version 8.8 / MIT License / Copyright (c) hanamichi77777
 '
 ' Run one MainXX procedure at a time. Live-site selectors and network signals may
 ' change; rediscover them with the Discovery Log instead of adding fixed delays.
@@ -451,7 +451,7 @@ Public Sub Main09()
     Const MAX_RECORDING_SECONDS As Long = 300
 
     Dim Url As String
-    Url = Trim$(InputBox("Paste the URL to record.", "Main09 - Target URL", "https://note.com/"))
+    Url = Trim$(InputBox("Paste the URL to record.", "Main09 - Target URL", "https://www.selenium.dev/selenium/web/web-form.html"))
     If Len(Url) = 0 Then Exit Sub
     If Not (LCase$(Url) Like "http://*" Or LCase$(Url) Like "https://*") Then
         MsgBox "Not a valid http(s) URL: " & Url, vbExclamation
