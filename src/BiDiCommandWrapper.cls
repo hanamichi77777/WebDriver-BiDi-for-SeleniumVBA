@@ -11,7 +11,7 @@ Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
 ' MIT License / Copyright (c) hanamichi77777
-Private Const BIDI_WRAPPER_VERSION As String = "8.8"
+Private Const BIDI_WRAPPER_VERSION As String = "8.9"
 '
 ' BiDiCommandWrapper owns command policy, recovery and SPA synchronization;
 ' BiDiSocketCommunicator owns transport and request IDs.
@@ -4502,7 +4502,9 @@ BulkFallback:
 
     If bulkErrNumber = ERR_CONSENSUS_HALT Or _
        bulkErrNumber = ERR_SESSION_CONTINUITY_LOST Or _
-       IsAmbiguousDispatchFailure(bulkErrNumber, bulkErrSource, bulkErrDescription) Then
+       IsAmbiguousDispatchFailure(bulkErrNumber, bulkErrSource, bulkErrDescription) Or _
+       Left$(bulkErrDescription, 18) = "INPUT_NOT_EDITABLE" Or _
+       Left$(bulkErrDescription, 20) = "INPUT_VALUE_REJECTED" Then
         Err.Raise bulkErrNumber, bulkErrSource, bulkErrDescription
     End If
 
@@ -7943,6 +7945,8 @@ Private Sub ResetSessionBoundaryState()
     m_downloadForensicGraceArmed = False
     m_downloadForensicFailureTick = 0
 
+    m_consecutiveCdpFailures = 0
+
     ' Dispatch-loss counters are session-scoped, matching the communicator loss counters.
     m_dispatchEventLossCount = 0
     m_dispatchLifecycleEventLossCount = 0
@@ -11057,6 +11061,7 @@ Public Sub StartDiscoveryLog(Optional ByVal excludeImagesAndCss As Boolean = Tru
     m_isRecording = False
     Set m_recorderLogs = stagedLogs
     Set m_recSuppByKey = stagedSuppByKey
+    Set m_reportedInvalidSelectors = New Dictionary
     Set m_recRequestUrlById = stagedRequestUrlById
     Set m_recRequestKeyById = stagedRequestKeyById
     m_recorderStartTime = stagedStartTime
@@ -15507,6 +15512,21 @@ Private Function IsUnsafeToRetryAfterAmbiguousOutcome(ByVal key As String) As Bo
         IsNonIdempotentActionKey(key) Or IsUnsafeToOverlapActionKey(key)
 End Function
 
+' Input types that take a value instead of typed text (shared by input and input_keys).
+' A value the browser does not accept is rolled back before any event fires. After the events
+' the page's own value is left as is, and a mismatch is reported instead of a false success.
+' The prototype setter lets React see the change.
+Private Function ValueInputJs() As String
+    Dim js As String
+    js = "const setValueType=async(t,x)=>{if(t.tagName!=='INPUT'||!/^(date|month|week|time|datetime-local|range|color)$/.test(t.type))return false;"
+    js = js & "const o=t.value,w=z=>Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(t,z);"
+    js = js & "const ck=back=>{const g=t.value;if(g.toLowerCase()===String(x).toLowerCase())return;if(back)w(o);throw new Error('INPUT_VALUE_REJECTED: '+g);};"
+    js = js & "if(window.__vbaIdleProbe)window.__vbaIdleProbe.lastMutationTs=performance.now();w(x);ck(true);"
+    js = js & "for(const n of ['input','change'])t.dispatchEvent(new Event(n,{bubbles:true}));"
+    js = js & "await new Promise(r=>setTimeout(r,40));hb();if(t.isConnected)ck(false);return true;};"
+    ValueInputJs = js
+End Function
+
 Private Function GetActionJs(ByVal actionType As String) As String
     Dim js As String: js = ""
     
@@ -15531,13 +15551,14 @@ Private Function GetActionJs(ByVal actionType As String) As String
             js = js & "const isTextTarget=(a)=>!!(a&&a.isConnected&&!a.disabled&&!a.readOnly&&(a.tagName==='TEXTAREA'||(a.tagName==='INPUT'&&/^(text|search|url|tel)?$/.test(a.type||''))));"
             js = js & "if(!e||!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');"
             js = js & "e.scrollIntoView({block:'center',inline:'center'});if(!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');"
-            js = js & "e.click();e.focus();"
+            js = js & "if(e.matches(':disabled'))throw new Error('INPUT_NOT_EDITABLE');e.click();e.focus();"
             js = js & "let target=null,prev=null,stable=0;"
             js = js & "for(let t=performance.now();performance.now()-t<3000;){hb();let a=da();"
-            js = js & "if(isTextTarget(a)){if(a===prev){stable++;}else{prev=a;stable=1;}if(stable>=3){target=a;break;}}else{prev=null;stable=0;}"
+            js = js & "if(isTextTarget(a)||(a===e&&a.tagName==='INPUT'&&!a.disabled&&!a.readOnly)){if(a===prev){stable++;}else{prev=a;stable=1;}if(stable>=3){target=a;break;}}else{prev=null;stable=0;}"
             js = js & "await new Promise(r=>setTimeout(r,20));}"
             js = js & "if(!target)throw new Error('ACTIVE_INPUT_NOT_STABLE');"
             js = js & "if(!target.isConnected)throw new Error('STALE_ACTIVE_INPUT');"
+            js = js & ValueInputJs() & "if(await setValueType(target,v))return true;"
             js = js & "target.focus();if(target.select)target.select();"
             js = js & rp
             js = js & "const s=document.execCommand('insertText',false,v);"
@@ -15609,13 +15630,15 @@ Private Function GetActionJs(ByVal actionType As String) As String
             js = js & "try{let e=arguments[0],v=arguments[1];const da=()=>{let a=document.activeElement;while(a&&a.shadowRoot&&a.shadowRoot.activeElement){a=a.shadowRoot.activeElement;}return a;};"
             ' Text-like input types that support the selection API (search included).
             js = js & "const isTextTarget=(a)=>!!(a&&a.isConnected&&typeof a.selectionStart==='number'&&(a.tagName==='TEXTAREA'||(a.tagName==='INPUT'&&/^(text|search|url|tel)?$/.test(a.type||''))));"
-            js = js & "if(!e||!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');e.scrollIntoView({block:'center',inline:'center'});if(!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');e.click();e.focus();"
+            js = js & "if(!e||!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');e.scrollIntoView({block:'center',inline:'center'});if(!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');if(e.matches(':disabled'))throw new Error('INPUT_NOT_EDITABLE');e.click();e.focus();"
             js = js & "if(!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');let prev=null,stb=0;for(let t=performance.now();performance.now()-t<3000;){hb();let a=da();"
-            js = js & "if(isTextTarget(a)){if(a===prev){stb++;if(stb>=2){e=a;break;}}else{prev=a;stb=1;}}else{prev=null;stb=0;}await new Promise(r=>setTimeout(r,15));}"
-            js = js & "if(!e||!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');(e.select?e.select():document.execCommand('selectAll'));await new Promise(r=>setTimeout(r,80));document.execCommand('delete');await new Promise(r=>setTimeout(r,80));"
+            js = js & "if((isTextTarget(a)||(a===e&&a.tagName==='INPUT'))&&!a.disabled&&!a.readOnly){if(a===prev){stb++;if(stb>=2){e=a;break;}}else{prev=a;stb=1;}}else{prev=null;stb=0;}await new Promise(r=>setTimeout(r,15));}"
+            js = js & "if(!e||!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');if(e.disabled||e.readOnly)throw new Error('INPUT_NOT_EDITABLE');"
+            js = js & ValueInputJs() & "if(await setValueType(e,v))return true;"
+            js = js & "(e.select?e.select():document.execCommand('selectAll'));await new Promise(r=>setTimeout(r,80));document.execCommand('delete');await new Promise(r=>setTimeout(r,80));"
             js = js & "if(!e.isConnected)throw new Error('INPUT_TARGET_CHANGED_DURING_KEYS');if(e.value){if(e.select)e.select();document.execCommand('forwardDelete');await new Promise(r=>setTimeout(r,80));}if(!e.isConnected)throw new Error('INPUT_TARGET_CHANGED_DURING_KEYS');"
             js = js & "if(e.value){e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));await new Promise(r=>setTimeout(r,80));}if(!e.isConnected)throw new Error('INPUT_TARGET_CHANGED_DURING_KEYS');" & rp & "await new Promise(r=>setTimeout(r,40));"
-            js = js & "for(let c of v){hb();if(!e||!e.isConnected)throw new Error('INPUT_TARGET_CHANGED_DURING_KEYS');let s=(typeof e.selectionStart==='number'?e.selectionStart:0);document.execCommand('insertText',false,c);for(let k=0;k<80;k++){let a=da();if(a&&a!==e&&isTextTarget(a))e=a;if(!e||!e.isConnected)throw new Error('INPUT_TARGET_CHANGED_DURING_KEYS');if(da()===e&&typeof e.selectionStart==='number'&&e.selectionStart>=s+1)break;await new Promise(r=>setTimeout(r,10));}}"
+            js = js & "for(let c of v){hb();if(!e||!e.isConnected)throw new Error('INPUT_TARGET_CHANGED_DURING_KEYS');let s=(typeof e.selectionStart==='number'?e.selectionStart:0);document.execCommand('insertText',false,c);for(let k=0;k<80;k++){let a=da();if(a&&a!==e&&isTextTarget(a))e=a;if(!e||!e.isConnected)throw new Error('INPUT_TARGET_CHANGED_DURING_KEYS');if(da()===e&&(typeof e.selectionStart!=='number'||e.selectionStart>=s+1))break;await new Promise(r=>setTimeout(r,10));}}"
             js = js & "if(!e||!e.isConnected)throw new Error('INPUT_TARGET_CHANGED_DURING_KEYS');if(v.length>0&&(!e.value||e.value.length<v.length))throw new Error('Wiz Input Validation Failed: '+e.value);return true;}catch(err){throw err;}"
 
         Case "autoclicker"

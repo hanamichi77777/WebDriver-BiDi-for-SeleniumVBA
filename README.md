@@ -1,4 +1,4 @@
-# WebDriver BiDi for SeleniumVBA v8.8
+# WebDriver BiDi for SeleniumVBA v8.9
 ![WebDriver BiDi for SeleniumVBA](image/pr_image.jpg)
 
 This project is a WebDriver BiDi extension for **[SeleniumVBA](https://github.com/GCuser99/SeleniumVBA)** by @GCuser99. It does not replace SeleniumVBA, Playwright, Puppeteer, or Selenium; it adds WebDriver BiDi capabilities to SeleniumVBA, especially for third-party SPA sites that offer no explicit completion signal.
@@ -52,18 +52,21 @@ The full list of recorder notes is in the Wiki under **[Recording the elements y
 
 The procedures are learning and diagnostic examples, not permanent tests of the public sites they use; URLs, XPaths, and endpoints can change without notice. Each procedure is explained by the comments in its code.
 
-| Procedure | Shows |
-|---|---|
-| `Main01` | Installing an unpacked extension at runtime with `webExtension.install` |
-| `Main02` | Lazy-load scrolling with a best-effort quiescence wait |
-| `Main03` | Two-stage route search, resource blocking vs. idle-ignore, Discovery Log |
-| `Main04` | Waiting for a manual login by URL and post-navigation activity |
-| `Main05` | Choosing which actions need a post-action wait |
-| `Main06` | Acting inside an iframe by context ID, without frame switching |
-| `Main07` | ServiceNow: consent auto-clicker, Shadow DOM click, network gate |
-| `Main08` | Google Flights: combined network, visibility, and stability gates |
-| `Main09` | Manual Discovery Log recorder (user actions, popups, iframe DOM changes, dialogs) |
-| `Main10` | `ArmContentSignal` for the settle-to-render gap |
-| `Main11` | File selection through a short-lived `input[type=file]` |
-| `Main12` | Correlated multiple downloads with a destination folder |
-| `Main13` | Capturing a new tab or window and choosing the main context |
+The numbers are names, not a reading order. Start with `Main09`: record your own steps, write (or let an AI write) the code from the log, and use the closest sample below as a reference.
+
+| Purpose | Procedure | Shows |
+|---|---|---|
+| **Start here** | `Main09` | Manual Discovery Log recorder (user actions, popups, iframe DOM changes, dialogs) |
+| **Basics** | `Main05` | Choosing which actions need a post-action wait |
+| **Pages and windows** | `Main02` | Lazy-load scrolling with a best-effort quiescence wait |
+| | `Main04` | Waiting for a manual login by URL and post-navigation activity |
+| | `Main06` | Acting inside an iframe by context ID, without frame switching |
+| | `Main13` | Capturing a new tab or window and choosing the main context |
+| **Files** | `Main11` | File selection through a short-lived `input[type=file]` |
+| | `Main12` | Correlated multiple downloads with a destination folder |
+| **Waits and signals** | `Main03` | Two-stage route search, resource blocking vs. idle-ignore, Discovery Log |
+| | `Main10` | `ArmContentSignal` for the settle-to-render gap |
+| **Demanding live sites** | `Main07` | ServiceNow: consent auto-clicker, Shadow DOM click, network gate |
+| | `Main08` | Google Flights: combined network, visibility, and stability gates |
+
+**Installing a browser extension.** `ExecuteWebExtensionInstall` installs an unpacked extension at runtime with `webExtension.install`. The sample needs an extension already present in your everyday Chrome profile, so it is kept in a separate module, `src/BiDi_Sample_WebExtension.bas`, and is not part of the workbook. Import it to try it.
