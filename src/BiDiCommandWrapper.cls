@@ -11,7 +11,7 @@ Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
 ' MIT License / Copyright (c) hanamichi77777
-Private Const BIDI_WRAPPER_VERSION As String = "8.9"
+Private Const BIDI_WRAPPER_VERSION As String = "9.0"
 '
 ' BiDiCommandWrapper owns command policy, recovery and SPA synchronization;
 ' BiDiSocketCommunicator owns transport and request IDs.
@@ -97,7 +97,6 @@ Private m_navHttpCaptureExpectedUrl As String
 Private m_navHttpCaptureStatusKnown As Boolean
 Private m_navHttpCaptureStatus As Long
 Private m_navHttpCaptureStatusText As String
-Private m_navHttpCaptureResponseUrl As String
 Private m_navHttpCaptureRedirectCount As Long
 Private m_navHttpCaptureLossBaseline As Long
 
@@ -377,7 +376,6 @@ Private Const POPUP_ENSURE_DELAY_MS As Double = 100#
 ' Cleanup is handled by the wrapper-wide active-subscription registry.
 ' Request-hop diagnostics remain useful independently of recorder pause handling.
 Private m_recRequestHops As Dictionary              ' (request id, redirectCount) -> hop diagnostics
-Private m_discoveryStartInProgress As Boolean
 ' beforeRequestSent is recorder-only; no latency pairing is retained.
 Private m_recSuppByKey As Dictionary       ' normalized key -> suppressed-event count
 Private m_recRequestUrlById As Dictionary   ' full request id -> latest raw URL, including suppressed requests
@@ -4217,7 +4215,6 @@ Private Sub ResetNavigationHttpCaptureState()
     m_navHttpCaptureStatusKnown = False
     m_navHttpCaptureStatus = 0
     m_navHttpCaptureStatusText = vbNullString
-    m_navHttpCaptureResponseUrl = vbNullString
     m_navHttpCaptureRedirectCount = 0
     m_navHttpCaptureLossBaseline = 0
 End Sub
@@ -4242,7 +4239,6 @@ Private Sub BindNavigationHttpCapture(ByVal contextId As String, _
         m_navHttpCaptureStatusKnown = False
         m_navHttpCaptureStatus = 0
         m_navHttpCaptureStatusText = vbNullString
-        m_navHttpCaptureResponseUrl = vbNullString
         m_navHttpCaptureRedirectCount = 0
     End If
 
@@ -4416,8 +4412,6 @@ Private Sub HandleNavigationResponseStartedEvent(ByVal json As Object)
     m_navHttpCaptureRedirectCount = redirectCount
 
     Call TryGetScalarTextField(responseObj, "statusText", m_navHttpCaptureStatusText)
-
-    m_navHttpCaptureResponseUrl = responseUrl
 End Sub
 
 Private Sub SettleAfterNavigation(ByVal contextId As String, _
@@ -4565,6 +4559,9 @@ Private Function ExecuteInputValueCore(ByVal locatorKind As ElementLocatorKind, 
     sharedId = ResolveElementSharedId( _
         locatorKind, locator, targetCtx, searchTimeoutMs, callerName, _
         preferVisible:=PrefersVisibleTarget("input"))
+
+    ' A text area stores a line break as LF. Typing CR and LF one by one would make two breaks.
+    If Not UseNativeKeys Then valueToSet = Replace(Replace(valueToSet, vbCrLf, vbLf), vbCr, vbLf)
 
     Dim args As Collection: Set args = NewElementArgs(sharedId, valueToSet)
     If UseNativeKeys Then
@@ -6457,7 +6454,7 @@ Private Function PickFirstVisibleNodeIndex(ByVal nodes As Collection, _
     If k < 1 Or k > n Then Exit Function
 
     PickFirstVisibleNodeIndex = map(k)
-    If map(k) <> 1 Then
+    If nodes.Count > 1 Then
         LogSignalLine "[LOCATE-PREFER-VISIBLE] matched=" & nodes.Count & " | checked=" & n & _
                       " | chose=" & map(k) & " | xpath=" & xpath
     End If
@@ -7047,7 +7044,7 @@ Private Function ReadShadowVisiblePick(ByVal json As Object, ByVal locatorSummar
     End If
 
     Dim chosen As Long: chosen = CLng(items(4)("value"))
-    If chosen <> 1 Then
+    If CLng(items(2)("value")) > 1 Then
         LogSignalLine "[LOCATE-PREFER-VISIBLE] matched=" & CLng(items(2)("value")) & _
                       " | checked=" & CLng(items(3)("value")) & " | chose=" & chosen & _
                       " | xpath=" & locatorSummary & " | shadow=1"
@@ -7963,7 +7960,6 @@ Private Sub ResetSessionBoundaryState()
     m_recorderStartTime = 0
     ResetRecorderRequestHopRunState
     m_recorderTopContextId = vbNullString
-    m_discoveryStartInProgress = False
     m_discoveryDomCaptureEnabled = False
     m_discoveryManualPumpActive = False
     m_discoveryDomContextId = vbNullString
@@ -10934,7 +10930,6 @@ Public Sub StartDiscoveryLog(Optional ByVal excludeImagesAndCss As Boolean = Tru
     ' capturePopupActions (default True) only takes effect with captureUserActions:=True;
     ' pass capturePopupActions:=False to keep the observer on the recorder top tree only.
 
-    m_discoveryStartInProgress = True
     On Error GoTo StartFailed
 
     ' Recorder timestamps are seconds; NowMs values are divided by 1000 consistently.
@@ -11151,7 +11146,6 @@ Public Sub StartDiscoveryLog(Optional ByVal excludeImagesAndCss As Boolean = Tru
     m_carryoverNoteEmittedThisWait = False
 
     m_isRecording = True
-    m_discoveryStartInProgress = False
     RaiseRecorderFifoCap
 
     ' Manual actions are opt-in. Install once before the caller navigates; preload
@@ -11189,7 +11183,6 @@ Public Sub StartDiscoveryLog(Optional ByVal excludeImagesAndCss As Boolean = Tru
     Exit Sub
 
 StartFailed:
-    m_discoveryStartInProgress = False
     Dim errNum As Long: errNum = Err.Number
     Dim errSrc As String: errSrc = Err.source
     Dim errDesc As String: errDesc = Err.description
@@ -11618,31 +11611,7 @@ Public Sub StopAndSaveDiscoveryLog(Optional ByVal filePath As String = ".\discov
         outStm.Close
     End If
 
-    Set m_recorderLogs = Nothing
-    Set m_recSuppByKey = Nothing
-    Set m_recRequestUrlById = Nothing
-    Set m_recRequestKeyById = Nothing
-    m_recSuppOverflowCount = 0
-    m_discoveryDomCaptureEnabled = False
-    m_discoveryManualPumpActive = False
-    m_discoveryDomContextId = vbNullString
-    m_nextDiscoveryDomPollMs = 0#
-    ClearDiscoveryNavPause
-    ClearDiscoveryPromptPause
-    m_captureUserActions = False
-    m_captureFrameDom = False
-    ResetPopupActionScopeState
-    m_actionSessionToken = vbNullString
-    Set m_userActionReadyRealmByContext = Nothing
-    Set m_userActionSeenPushKeys = Nothing
-    ResetUserActionSeqState False
-    Set m_userActionCtxUrlByRealm = Nothing
-    Set m_userActionLastDclRealmByContext = Nothing
-    Set m_userActionContextUrlByContext = Nothing
-    Set m_userActionPendingRebind = Nothing
-
-    ResetDiscoveryBodyRunState
-    ResetRecorderRequestHopRunState
+    ResetDiscoveryRunStateAfterStop
 
     If shouldWriteDiscoveryOutput Then
         Debug.Print "BiDi Recorder: Log saved to " & filePath
@@ -11678,6 +11647,20 @@ StopFailedCleanup:
     Dim stopRequestBodyCleanupFailure As String
     Call ReleaseRequestBodyDataCollectorBestEffort(stopRequestBodyCleanupFailure)
 
+    ResetDiscoveryRunStateAfterStop
+
+    On Error GoTo 0
+
+    If stopErrNumber = 0 Then stopErrNumber = ERR_ACTION_FAILED
+    If Len(stopErrSource) = 0 Then stopErrSource = "BiDi:StopAndSaveDiscoveryLog"
+    If Len(stopErrDescription) = 0 Then stopErrDescription = "Discovery Log stop/save failed."
+
+    Err.Raise stopErrNumber, stopErrSource, stopErrDescription
+End Sub
+
+' Shared by the normal and the failed end of StopAndSaveDiscoveryLog, so both always clear the
+' same state. Assignments only: it must not raise, because the failed end runs it best-effort.
+Private Sub ResetDiscoveryRunStateAfterStop()
     Set m_recorderLogs = Nothing
     Set m_recSuppByKey = Nothing
     Set m_recRequestUrlById = Nothing
@@ -11703,14 +11686,6 @@ StopFailedCleanup:
 
     ResetDiscoveryBodyRunState
     ResetRecorderRequestHopRunState
-
-    On Error GoTo 0
-
-    If stopErrNumber = 0 Then stopErrNumber = ERR_ACTION_FAILED
-    If Len(stopErrSource) = 0 Then stopErrSource = "BiDi:StopAndSaveDiscoveryLog"
-    If Len(stopErrDescription) = 0 Then stopErrDescription = "Discovery Log stop/save failed."
-
-    Err.Raise stopErrNumber, stopErrSource, stopErrDescription
 End Sub
 
 Public Property Get DiscoveryStopRequested() As Boolean
@@ -14587,53 +14562,6 @@ Private Sub LogActionDiagnosticLine(ByVal line As String)
     If m_debugMode Then Debug.Print "BiDi: " & line
 End Sub
 
-' Advisory-only postcondition check for the fast bulk-input path. Never raises into the
-' completed action: failure to inspect is less important than preserving the original result.
-Private Sub LogInputValueMismatchBestEffort(ByVal locatorKind As ElementLocatorKind, _
-                                             ByVal locator As Variant, _
-                                             ByVal expectedValue As String, _
-                                             ByVal searchTimeoutMs As Long, _
-                                             ByVal contextId As String, _
-                                             ByVal callerName As String)
-    On Error Resume Next
-    Err.Clear
-
-    Dim postSharedId As String
-    postSharedId = ResolveElementSharedId( _
-        locatorKind, locator, contextId, searchTimeoutMs, callerName & ":postcheck", _
-        preferVisible:=PrefersVisibleTarget("input"))
-
-    Dim readArgs As Collection
-    Set readArgs = NewElementArgs(postSharedId, "value")
-
-    Dim readRaw As String
-    readRaw = CallScript(GetActionJs("get_property"), readArgs, contextId, False, False, 5000, _
-                         Silent:=True, allowAmbiguousRetry:=True)
-
-    Dim actualValue As Variant
-    actualValue = GetCleanResult(readRaw)
-
-    Dim inspectErr As Long: inspectErr = Err.Number
-    Err.Clear
-    On Error GoTo 0
-
-    If inspectErr <> 0 Then Exit Sub
-    If IsEmpty(actualValue) Or IsNull(actualValue) Or IsObject(actualValue) Then Exit Sub
-
-    Dim actualText As String: actualText = CStr(actualValue)
-    If StrComp(actualText, expectedValue, vbBinaryCompare) <> 0 Then
-        Dim locatorNote As String
-        If locatorKind = ElementLocatorXPath Then
-            locatorNote = " | xpath=" & CStr(locator)
-        Else
-            locatorNote = " | locator=" & ElementLocatorKindName(locatorKind)
-        End If
-        LogActionDiagnosticLine "[INPUT-VALUE-MISMATCH] exactMatch=false" & _
-                                " | expectedLen=" & CStr(Len(expectedValue)) & _
-                                " | actualLen=" & CStr(Len(actualText)) & locatorNote
-    End If
-End Sub
-
 ' Called only after lazy_scroll returned False. The secondary read is best-effort and cannot
 ' change the completed action outcome. The browser-side diagnostic object is reset on each run.
 Private Sub LogLazyScrollUnstableBestEffort(ByVal contextId As String, _
@@ -15585,12 +15513,14 @@ Private Function GetActionJs(ByVal actionType As String) As String
 
         Case "get_text"
             ' Displayed text, following the rules of WebDriver Get Element Text (SeleniumVBA GetText).
+            ' An element with display:contents (every <slot> by default) has no box, so checkVisibility
+            ' reports it as hidden. Its visibility and clipping are taken from bx(n), the nearest boxed ancestor.
             ' L = lines, P = nbsp marker for preserved spaces, cs = style cache, clip = cut off by overflow.
             js = js & "const e=arguments[0];if(!e||!e.isConnected)throw new Error('Element is no longer connected.');const L=[''],P=String.fromCharCode(160);"
             js = js & "const vis=n=>{if(/^(NOSCRIPT|SCRIPT|STYLE|TEMPLATE)$/.test(n.tagName))return false;if(/^OPT(ION|GROUP)$/.test(n.tagName)){const s=n.closest('select');if(s)n=s;}"
-            js = js & "return n.checkVisibility({opacityProperty:true,visibilityProperty:true});};"
+            js = js & "if(cs(n).d==='contents'){if(getComputedStyle(n).visibility!=='visible')return false;n=bx(n);}return !n||n.checkVisibility({opacityProperty:true,visibilityProperty:true});};"
             js = js & "const C=new WeakMap(),cs=n=>{let c=C.get(n);if(!c){const g=getComputedStyle(n);c={d:g.display,w:g.whiteSpace||'normal',t:g.textTransform,p:g.position,x:g.overflowX,y:g.overflowY};C.set(n,c);}return c;};"
-            js = js & "const up=n=>n.parentElement||(n.getRootNode()||{}).host||null;const sz=n=>{const r=n.getBoundingClientRect();return r.width>0&&r.height>0;};"
+            js = js & "const up=n=>n.parentElement||(n.getRootNode()||{}).host||null;const bx=n=>{while(n&&cs(n).d==='contents')n=n.assignedSlot||up(n);return n;};const sz=n=>{const r=n.getBoundingClientRect();return r.width>0&&r.height>0;};"
             js = js & "const off=n=>{const r=n.getBoundingClientRect();if(r.right+scrollX<=0&&r.width>0||r.bottom+scrollY<=0&&r.height>0)return true;let p=cs(n).p;"
             js = js & "for(let a=up(n);a&&a!==document.body&&a!==document.documentElement&&p!=='fixed';a=up(a)){const c=cs(a);if(p==='absolute'&&c.p==='static')continue;p=c.p;if(c.d==='inline'||c.d==='contents'||(c.x==='visible'&&c.y==='visible'))continue;"
             js = js & "const q=a.getBoundingClientRect();if(q.width<=0||q.height<=0)return true;"
@@ -15602,8 +15532,8 @@ Private Function GetActionJs(ByVal actionType As String) As String
             js = js & "if(tt==='uppercase')t=t.toUpperCase();else if(tt==='lowercase')t=t.toLowerCase();else if(tt==='capitalize')t=t.replace(/(^|[^\p{L}\p{N}_'])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase());"
             js = js & "let k=L.length-1;if(L[k].endsWith(' ')&&t.startsWith(' '))t=t.slice(1);L[k]+=t;return;}if(n.nodeType!==1)return;if(n.tagName==='BR'){L.push('');return;}"
             js = js & "const c=cs(n),d=c.d,td=n.tagName==='TD'||d==='table-cell';"
-            js = js & "const blk=n.tagName!=='TD'&&!/^(inline|inline-block|inline-table|none|table-cell|table-column|table-column-group)$/.test(d);if(blk&&/\S/.test(L[L.length-1]))L.push('');"
-            js = js & "const s=vis(n)&&!clip(n),w=c.w;const q=n.shadowRoot?n.shadowRoot.childNodes:(n.tagName==='SLOT'&&n.assignedNodes().length?n.assignedNodes():n.childNodes);"
+            js = js & "const blk=!/^(TD|SLOT)$/.test(n.tagName)&&!/^(inline|inline-block|inline-table|none|table-cell|table-column|table-column-group)$/.test(d);if(blk&&/\S/.test(L[L.length-1]))L.push('');"
+            js = js & "const b=bx(n),s=vis(n)&&!(b&&clip(b)),w=c.w;const q=n.shadowRoot?n.shadowRoot.childNodes:(n.tagName==='SLOT'&&n.assignedNodes().length?n.assignedNodes():n.childNodes);"
             js = js & "for(const x of q)walk(x,s,w,c.t);const z=L[L.length-1];if(td&&z&&!z.endsWith(' '))L[L.length-1]+=' ';if(blk&&/\S/.test(z))L.push('');};walk(e,false,'normal','none');"
             js = js & "const tr=s=>s.replace(/^[^\S\xa0]+|[^\S\xa0]+$/g,'');return tr(L.map(tr).join('\n')).replace(/\xa0/g,' ');"
 

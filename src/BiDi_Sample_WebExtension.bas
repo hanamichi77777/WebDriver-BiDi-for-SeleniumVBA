@@ -2,7 +2,7 @@ Attribute VB_Name = "BiDi_Sample_WebExtension"
 Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
-' Version 8.9 / MIT License / Copyright (c) hanamichi77777
+' Version 9.0 / MIT License / Copyright (c) hanamichi77777
 '
 ' Optional sample, not part of SeleniumVBA_BiDi.xlsm. Import it into a project that
 ' already contains BiDi_Sample, which declares MESSAGEbox and its constants.
