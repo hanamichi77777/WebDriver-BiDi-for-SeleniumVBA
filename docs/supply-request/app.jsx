@@ -1,11 +1,13 @@
-// 備品申請（自動化の練習用ページ）の元ソース。app.js はこれを esbuild でまとめたもの。
+// Source of the supply-request page, a practice page for browser automation.
+// app.js is this file bundled with esbuild. The page text is Japanese on purpose.
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-// 「在庫を表示」を押してから、問い合わせを送るまでに時間がかかる業務システムを再現する。
-// その間は画面に何も出ず、前の拠点の在庫が残る。応答が届くと、在庫の数字だけが変わる。
-// 待ち時間は毎回変わるので、固定の Sleep では安定しない。
-const SHOW_DELAY = [800, 2500];   // ミリ秒（最小, 最大）
+// Reproduces a business system that takes time to send its request after the
+// "show stock" button is pressed. Nothing appears on screen meanwhile, and the previous
+// site's stock stays. When the response arrives, only the stock numbers change.
+// The delay differs every time, so a fixed Sleep is not reliable.
+const SHOW_DELAY = [800, 2500];   // milliseconds (min, max)
 const SUBMIT_DELAY = [800, 2000];
 const SITES = [["tokyo", "東京本社"], ["osaka", "大阪支店"]];
 const DEPARTMENTS = ["総務部", "経理部", "営業部", "開発部"];
@@ -17,11 +19,11 @@ function App() {
   const [site, setSite] = useState("tokyo");
   const [result, setResult] = useState({ status: "idle" });
   const [selected, setSelected] = useState(null);   // { item, key }
-  const showSeq = useRef(0);      // 古い問い合わせの結果を捨てるための番号
+  const showSeq = useRef(0);      // sequence number used to discard results of older requests
   const formKey = useRef(0);
   const receiptSeq = useRef(0);
 
-  // 最初は東京本社の在庫を表示する
+  // Show the Tokyo head office stock first
   useEffect(() => { load("tokyo"); }, []);
 
   async function show() {
@@ -31,8 +33,8 @@ function App() {
     if (seq === showSeq.current) load(target);
   }
 
-  // 応答が届いたら、すぐ在庫を入れ替える。
-  // 静的なページなので、拠点の選び分けはサーバーではなくここで行う。
+  // Replace the stock as soon as the response arrives.
+  // This is a static page, so the site is selected here, not on a server.
   async function load(target) {
     const seq = ++showSeq.current;
     let next;
@@ -45,7 +47,7 @@ function App() {
       next = { status: "error", message: e.message };
     }
     if (seq !== showSeq.current) return;
-    setSelected(null);      // 在庫が変わるので、開いている申請欄は閉じる
+    setSelected(null);      // the stock changes, so close the open request form
     setResult(next);
   }
 
@@ -117,7 +119,7 @@ function Application({ item, nextReceipt }) {
     if (message) return;
     setSending(true);
     await wait(SUBMIT_DELAY);
-    if (alive.current) setReceipt(nextReceipt());   // 待つ間に在庫を表示し直した場合は捨てる
+    if (alive.current) setReceipt(nextReceipt());   // discard if the stock was reloaded meanwhile
   }
 
   if (receipt) return (
