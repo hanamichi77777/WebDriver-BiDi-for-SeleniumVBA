@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>備品申請（自動化の練習用ページ）</title>
+<style>
+  body { margin: 0; background: #f3f5f7; color: #1f2933; line-height: 1.6;
+         font-family: "Yu Gothic UI", "Meiryo", "Hiragino Sans", sans-serif; }
+  header { background: #24527a; color: #fff; padding: 12px 24px; }
+  header h1 { margin: 0; font-size: 20px; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px; }
+  .note { margin: 0 0 16px; font-size: 14px; color: #52606d; }
+  section { background: #fff; border: 1px solid #d5dbe1; border-radius: 6px;
+            padding: 20px; margin-bottom: 16px; }
+  h2 { margin: 0 0 12px; font-size: 17px; }
+  label { font-weight: bold; }
+  input, select, button { font: inherit; padding: 7px 12px; border-radius: 4px; }
+  input, select { border: 1px solid #7b8794; background: #fff; color: inherit; }
+  button { border: 1px solid #24527a; background: #24527a; color: #fff; cursor: pointer; }
+  button:hover { background: #1b3f5e; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.sub { background: #fff; color: #24527a; }
+  :focus-visible { outline: 3px solid #f0a202; outline-offset: 1px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .field { display: grid; grid-template-columns: 90px 1fr; gap: 10px; align-items: center;
+           margin-bottom: 12px; max-width: 420px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid #d5dbe1; text-align: left; }
+  th { background: #eef2f5; }
+  td.num, th.num { text-align: right; }
+  .error { color: #b42318; font-weight: bold; margin: 0 0 12px; }
+  #complete { border-color: #2f855a; background: #f0faf4; }
+  #receipt-no { font-size: 20px; font-weight: bold; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header><h1>備品申請</h1></header>
+<main>
+  <p class="note">ブラウザ自動化の練習用ページです。実在の会社やシステムとは関係なく、申請内容はどこにも送信・保存されません。</p>
+
+  <!-- 画面は React（app.js）が作る。元のソースは app.jsx -->
+  <div id="root"></div>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+[
+  {"code": "P001", "name": "コピー用紙 A4（500枚）", "category": "用紙", "stock": {"tokyo": 120, "osaka": 35}},
+  {"code": "P002", "name": "コピー用紙 A3（500枚）", "category": "用紙", "stock": {"tokyo": 45, "osaka": 8}},
+  {"code": "P003", "name": "コピー用紙 B5（500枚）", "category": "用紙", "stock": {"tokyo": 30, "osaka": 52}},
+  {"code": "S001", "name": "ボールペン 黒（10本）", "category": "文具", "stock": {"tokyo": 80, "osaka": 80}},
+  {"code": "S002", "name": "ボールペン 赤（10本）", "category": "文具", "stock": {"tokyo": 60, "osaka": 17}},
+  {"code": "F001", "name": "クリアファイル A4（100枚）", "category": "ファイル", "stock": {"tokyo": 70, "osaka": 41}}
+]
