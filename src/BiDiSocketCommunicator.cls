@@ -11,7 +11,7 @@ Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
 ' MIT License / Copyright (c) hanamichi77777
-Private Const BIDI_SOCKET_VERSION As String = "9.1"
+Private Const BIDI_SOCKET_VERSION As String = "9.2"
 Private m_jpUseDouble As Boolean, m_jpUnquoted As Boolean
 Private m_jpBsNext As Long
 ' BiDiSocketCommunicator owns loopback WebSocket transport, RFC 6455 framing,
@@ -59,7 +59,7 @@ Private Const EVENT_BUFFER_MAX_BYTES As Long = 33554432 ' default byte cap: 32 M
 Private Const EVENT_BUFFER_MAX_BYTES_CEILING As Long = 268435456 ' highest byte cap EventBufferMaxBytes accepts (256 MiB)
 Private Const DEFERRED_TEXT_QUEUE_MAX_COUNT As Long = 2000
 Private Const DEFERRED_TEXT_QUEUE_TARGET_BYTES As Long = 33554432 ' 32 MiB normal backlog target measured by LenB(String)
-Private Const PARSED_ASYNC_EVENT_MAX_CHARS As Long = 524288 ' decoded VBA-character ceiling used by TryGetParsedEvent/Wrapper
+Private Const PARSED_ASYNC_EVENT_MAX_CHARS As Long = 524288 ' decoded VBA-character ceiling used by TryGetEventText/Wrapper
 Private Const PARSED_ASYNC_EVENT_MAX_UTF8_BYTES As Long = 524288 ' pre-decode UTF-8 budget for a positively identified async event
 Private Const COMMAND_UI_PUMP_INTERVAL_MS As Long = 50 ' bounded correlation read slice before a guarded Office yield
 Private Const APPLICATION_HEARTBEAT_INTERVAL_MS As Long = 1000
@@ -235,7 +235,6 @@ Private Declare PtrSafe Function WsApi_WSAGetLastError Lib "ws2_32.dll" Alias "W
 Private Declare PtrSafe Function WsApi_InetPtonW_IPv4 Lib "ws2_32.dll" Alias "InetPtonW" (ByVal addressFamily As Long, ByVal addressText As LongPtr, ByRef addressBuffer As Long) As Long
 Private Declare PtrSafe Function WsApi_InetPtonW_IPv6 Lib "ws2_32.dll" Alias "InetPtonW" (ByVal addressFamily As Long, ByVal addressText As LongPtr, ByRef addressBuffer As Byte) As Long
 
-Private Declare PtrSafe Sub WsApi_SleepWinAPI Lib "kernel32" Alias "Sleep" (ByVal milliseconds As Long)
 Private Declare PtrSafe Function WsApi_QueryPerformanceCounter Lib "kernel32" Alias "QueryPerformanceCounter" (ByRef performanceCount As Currency) As Long
 Private Declare PtrSafe Function WsApi_QueryPerformanceFrequency Lib "kernel32" Alias "QueryPerformanceFrequency" (ByRef frequency As Currency) As Long
 Private Declare PtrSafe Function WsApi_WideCharToMultiByteSize Lib "kernel32" Alias "WideCharToMultiByte" ( _
@@ -518,22 +517,6 @@ Public Property Get IsTransportOpen() As Boolean
     If m_wsTransportInitialized Then IsTransportOpen = WsIsOpen
 End Property
 
-' Compatibility property retained for older callers. The integrated WinSock
-' transport is always enabled and can only be confirmed while disconnected.
-Public Property Let UseWinsockTransport(ByVal v As Boolean)
-    If Not v Then
-        Err.Raise vbObjectError + 9105, "BiDiSocketCommunicator", _
-                  "The integrated WinSock transport is always enabled and cannot be disabled."
-    End If
-    If m_state <> StateDisconnected Then
-        Err.Raise vbObjectError + 9102, "BiDiSocketCommunicator", _
-                  "Transport mode can be confirmed only while disconnected."
-    End If
-End Property
-
-Public Property Get UseWinsockTransport() As Boolean
-    UseWinsockTransport = True
-End Property
 
 Public Property Get WinsockEffectiveWebSocketUrl() As String
     WinsockEffectiveWebSocketUrl = m_WinsockEffectiveWsUrl
@@ -1992,7 +1975,7 @@ Public Function SendAndReceive(ByVal jsonMessage As String, Optional ByVal waitT
     Dim msg As String, inId As String
     Dim cmdId As String
     
-    On Error GoTo cleanup
+    On Error GoTo cleanUp
 
     ' Validate before recovery or any transport work: an invalid public call must fail
     ' without changing connection state.
@@ -2107,7 +2090,7 @@ Public Function SendAndReceive(ByVal jsonMessage As String, Optional ByVal waitT
                 Case IncomingClass_MatchingCommandResponse
                     SendAndReceive = msg
                     succeeded = True
-                    GoTo cleanup
+                    GoTo cleanUp
 
                 Case IncomingClass_ReservedSystemResponse
                     ProcessReservedSystemResponse inId, msg, False
@@ -2148,7 +2131,7 @@ Public Function SendAndReceive(ByVal jsonMessage As String, Optional ByVal waitT
         If Len(msg) = 0 Then YieldExecution 5, False
     Loop
 
-cleanup:
+cleanUp:
     Dim savedErrNum As Long: savedErrNum = Err.Number
     Dim savedErrDesc As String: savedErrDesc = Err.description
     Dim savedErrSrc As String: savedErrSrc = Err.source
@@ -2504,7 +2487,7 @@ End Function
 
 ' nowMs() at which the most recently returned event reached VBA (FIFO enqueue time, or the
 ' read time for an event returned directly). Valid immediately after GetMessage,
-' GetMessageNonBlocking or TryGetParsedEvent returns an event; 0 before any event.
+' GetMessageNonBlocking or TryGetEventText returns an event; 0 before any event.
 Public Property Get LastEventArrivalMs() As Double
     LastEventArrivalMs = m_lastEventArrivalMs
 End Property
@@ -2665,8 +2648,8 @@ Public Function TryGetEventText(ByRef rawMsg As String, _
     Call TryExtractTopLevelEventMethod(candidateMsg, eventMethod)
 End Function
 
-' JSON parse of text admitted by TryGetEventText. Malformed input is counted and classified
-' exactly as TryGetParsedEvent always did. Returns True only when parsed is set.
+' JSON parse of text admitted by TryGetEventText. Malformed input is counted and classified,
+' and the rejection reason is reported. Returns True only when parsed is set.
 Public Function ParseEventText(ByVal rawMsg As String, _
                                ByRef parsed As Object, _
                                ByRef dropReason As String) As Boolean
@@ -2794,9 +2777,9 @@ Private Function JpObject(ByRef s As String, ByRef b() As Byte, ByVal n As Long,
         JpSkip b, n, j
         c = JpCh(b, n, j)
         If c = 91 Or c = 123 Then
-            Set d.Item(key) = JpValue(s, b, n, i)
+            Set d.item(key) = JpValue(s, b, n, i)
         Else
-            d.Item(key) = JpValue(s, b, n, i)
+            d.item(key) = JpValue(s, b, n, i)
         End If
     Loop
 End Function
@@ -3019,34 +3002,6 @@ Private Sub JpAppend(ByRef buf As String, ByRef bufLen As Long, ByVal text As St
     bufLen = bufLen + addLen
 End Sub
 
-' Three-state contract preserved: False = empty; True + object = parsed; True + Nothing = rejected.
-Public Function TryGetParsedEvent(ByRef parsed As Object, _
-                                  ByRef dropReason As String, _
-                                  Optional ByVal minMsgSize As Long = 10, _
-                                  Optional ByVal maxMsgSize As Long = PARSED_ASYNC_EVENT_MAX_CHARS, _
-                                  Optional ByVal nonBlocking As Boolean = False) As Boolean
-    Set parsed = Nothing
-    dropReason = vbNullString
-
-    Dim rawMsg As String
-    Dim arrivalMs As Double
-    If Not TryGetEventText(rawMsg, dropReason, arrivalMs, minMsgSize, maxMsgSize, nonBlocking) Then Exit Function
-
-    TryGetParsedEvent = True
-    If Len(rawMsg) = 0 Then Exit Function
-    Call ParseEventText(rawMsg, parsed, dropReason)
-End Function
-
-' Compatibility API: callers that only understand Object/Nothing retain the old contract.
-Public Function GetParsedEvent(Optional ByVal minMsgSize As Long = 10, _
-                               Optional ByVal maxMsgSize As Long = PARSED_ASYNC_EVENT_MAX_CHARS) As Object
-    Dim parsed As Object
-    Dim dropReason As String
-
-    If TryGetParsedEvent(parsed, dropReason, minMsgSize, maxMsgSize) Then
-        If Not parsed Is Nothing Then Set GetParsedEvent = parsed
-    End If
-End Function
 
 Private Function ReadFromWinsock(Optional ByVal deadline As Double = 0) As String
     If Not m_wsTransportInitialized Then Exit Function
@@ -3955,7 +3910,7 @@ Private Function WsEnqueueDeferredText(ByVal message As String) As Boolean
         Exit Function
     End If
 
-    m_ws_deferredTextQueue.Add Item:=message
+    m_ws_deferredTextQueue.Add item:=message
     m_ws_deferredTextQueueBytes = m_ws_deferredTextQueueBytes + storageBytes
 
     WsEnqueueDeferredText = True
@@ -4414,7 +4369,7 @@ Private Function WsTrySha1(ByRef inputBytes() As Byte, _
         failureText = _
             "BCryptOpenAlgorithmProvider NTSTATUS=0x" & _
             Right$("00000000" & Hex$(status), 8)
-        GoTo cleanup
+        GoTo cleanUp
     End If
 
     Dim objectProperty As String
@@ -4431,7 +4386,7 @@ Private Function WsTrySha1(ByRef inputBytes() As Byte, _
         failureText = _
             "ObjectLength query NTSTATUS=0x" & _
             Right$("00000000" & Hex$(status), 8)
-        GoTo cleanup
+        GoTo cleanUp
     End If
 
     Dim hashProperty As String
@@ -4448,7 +4403,7 @@ Private Function WsTrySha1(ByRef inputBytes() As Byte, _
         failureText = _
             "HashDigestLength query NTSTATUS=0x" & _
             Right$("00000000" & Hex$(status), 8)
-        GoTo cleanup
+        GoTo cleanUp
     End If
 
     Dim hashObject() As Byte
@@ -4463,7 +4418,7 @@ Private Function WsTrySha1(ByRef inputBytes() As Byte, _
         failureText = _
             "BCryptCreateHash NTSTATUS=0x" & _
             Right$("00000000" & Hex$(status), 8)
-        GoTo cleanup
+        GoTo cleanUp
     End If
 
     Dim inputLength As Long
@@ -4471,7 +4426,7 @@ Private Function WsTrySha1(ByRef inputBytes() As Byte, _
 
     If inputLength <= 0 Then
         failureText = "SHA-1 input is empty"
-        GoTo cleanup
+        GoTo cleanUp
     End If
 
     status = WsApi_BCryptHashData( _
@@ -4481,7 +4436,7 @@ Private Function WsTrySha1(ByRef inputBytes() As Byte, _
         failureText = _
             "BCryptHashData NTSTATUS=0x" & _
             Right$("00000000" & Hex$(status), 8)
-        GoTo cleanup
+        GoTo cleanUp
     End If
 
     status = WsApi_BCryptFinishHash( _
@@ -4491,12 +4446,12 @@ Private Function WsTrySha1(ByRef inputBytes() As Byte, _
         failureText = _
             "BCryptFinishHash NTSTATUS=0x" & _
             Right$("00000000" & Hex$(status), 8)
-        GoTo cleanup
+        GoTo cleanUp
     End If
 
     Completed = True
 
-cleanup:
+cleanUp:
     On Error Resume Next
 
     If hashHandle <> 0 Then

@@ -11,7 +11,7 @@ Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
 ' MIT License / Copyright (c) hanamichi77777
-Private Const BIDI_WRAPPER_VERSION As String = "9.1"
+Private Const BIDI_WRAPPER_VERSION As String = "9.2"
 '
 ' BiDiCommandWrapper owns command policy, recovery and SPA synchronization;
 ' BiDiSocketCommunicator owns transport and request IDs.
@@ -423,7 +423,6 @@ Private m_forensicIncidentDroppedHeadCount As Long
 ' Completion arms gate SPA idle; a hit restarts the full stable window.
 Private m_sigDomArmed As Boolean            ' ArmContentSignal active (existing-element rewrite)
 Private m_sigDomSeen As Boolean             ' latched: target-subtree mutation observed
-Private m_sigDomXPath As String             ' armed target (diagnostics only)
 Private m_sigNetArmed As Boolean            ' ArmNetworkSignal active (API response arrival)
 Private m_sigNetSeen As Boolean             ' latched: matching responseCompleted observed
 Private m_sigNetPattern As String           ' armed URL pattern (UrlMatchesPattern notation)
@@ -434,7 +433,6 @@ Private m_sigNetMethodWarned As Boolean     ' one-shot warning for excluded requ
 Private m_signalOwnerContextId As String    ' one browsing context owns every active completion arm
 Private m_sigVisArmed As Boolean            ' ArmVisibilitySignal active (new-element appearance)
 Private m_sigVisSeen As Boolean             ' latched: target became visible
-Private m_sigVisXPath As String             ' armed target (diagnostics only)
 Private m_sigLostWarned As Boolean          ' one-shot [SPA-SIGNAL-LOST] warning guard
 Private m_sigNetContextMissWarned As Boolean ' one-shot foreign/empty-context match diagnostic
 Private m_sigNetAllowContextless As Boolean ' opt-in: empty-context (worker) responses may hit; attribution unverified
@@ -972,14 +970,6 @@ Public Property Set SetSocket(ByVal socket As BiDiSocketCommunicator)
     m_shutdownCompleted = True
 End Property
 
-' Compatibility shim: WinSock is the only transport; False is rejected.
-Public Property Let UseWinsockTransport(ByVal v As Boolean)
-    socket_.UseWinsockTransport = v
-End Property
-
-Public Property Get UseWinsockTransport() As Boolean
-    UseWinsockTransport = socket_.UseWinsockTransport
-End Property
 
 Private Sub DispatchGlobalEvents(ByVal json As Object, Optional ByRef rawText As String = vbNullString)
     If Not json.Exists("method") Then Exit Sub
@@ -2801,12 +2791,12 @@ NextWindowContext:
     Loop
 End Function
 
-Private Function TryGetWindowContextTitle(ByVal contextId As String, _
-                                          ByRef titleText As String) As Boolean
+Private Function TryReadWindowContextText(ByVal contextId As String, ByVal js As String, _
+                                          ByVal phase As String, ByRef valueText As String) As Boolean
     On Error GoTo failed
 
-    titleText = ExecuteGetTitleByContextId(contextId)
-    TryGetWindowContextTitle = True
+    valueText = CStr(GetCleanResult(CallScript(js, , contextId, allowAmbiguousRetry:=True)))
+    TryReadWindowContextText = True
     Exit Function
 
 failed:
@@ -2817,7 +2807,7 @@ failed:
 
     If IsTransientWindowContextReadError(errNum, errSrc, errDesc) Then
         If m_debugMode Then
-            Debug.Print "BiDi: Transient window-context read skipped | phase=title | ctx=" & _
+            Debug.Print "BiDi: Transient window-context read skipped | phase=" & phase & " | ctx=" & _
                         Left$(contextId, 16) & "..." & " | " & errDesc
         End If
         Exit Function
@@ -2826,31 +2816,14 @@ failed:
     Err.Raise errNum, errSrc, errDesc
 End Function
 
+Private Function TryGetWindowContextTitle(ByVal contextId As String, _
+                                          ByRef titleText As String) As Boolean
+    TryGetWindowContextTitle = TryReadWindowContextText(contextId, "return document.title || '';", "title", titleText)
+End Function
+
 Private Function TryGetWindowContextReadyState(ByVal contextId As String, _
                                                ByRef readyState As String) As Boolean
-    On Error GoTo failed
-
-    readyState = CStr(GetCleanResult(CallScript( _
-                    "return document.readyState;", , contextId, _
-                    allowAmbiguousRetry:=True)))
-    TryGetWindowContextReadyState = True
-    Exit Function
-
-failed:
-    Dim errNum As Long: errNum = Err.Number
-    Dim errSrc As String: errSrc = Err.source
-    Dim errDesc As String: errDesc = Err.description
-    Err.Clear
-
-    If IsTransientWindowContextReadError(errNum, errSrc, errDesc) Then
-        If m_debugMode Then
-            Debug.Print "BiDi: Transient window-context read skipped | phase=readyState | ctx=" & _
-                        Left$(contextId, 16) & "..." & " | " & errDesc
-        End If
-        Exit Function
-    End If
-
-    Err.Raise errNum, errSrc, errDesc
+    TryGetWindowContextReadyState = TryReadWindowContextText(contextId, "return document.readyState;", "readyState", readyState)
 End Function
 
 Private Function IsTransientWindowContextReadError(ByVal errNum As Long, _
@@ -3711,6 +3684,7 @@ Public Function FindDeepElements(ByVal driver As WebDriver, _
         On Error GoTo 0
         Err.Raise ERR_ACTION_FAILED, "BiDi:" & METHOD_NAME, errDesc
     End If
+    If m_debugMode And found.Count > 1 Then Debug.Print "BiDi: FindDeepElements matched=" & found.Count & " | xpath=" & vXPath
     Set FindDeepElements = found
 End Function
 
@@ -4480,7 +4454,7 @@ BulkFallback:
     End If
 
     On Error Resume Next
-    LogActionDiagnosticLine "[INPUT-BULK-FALLBACK] reason=" & _
+    LogDiagnosticLine "[INPUT-BULK-FALLBACK] reason=" & _
                             Replace(bulkErrDescription, vbCrLf, " ")
     Err.Clear
     On Error GoTo FallbackFailed
@@ -5457,6 +5431,7 @@ Private Function BuildNativeKeyActions(ByVal text As String, _
 
     If selectAllFirst Then
         AppendModifierChord keyActions, ChrW(&HE009&), "a"
+        If Len(text) = 0 Then AppendKeyStroke keyActions, ChrW(&HE003&)
     End If
     Dim i As Long
     Dim ch As String
@@ -6079,33 +6054,11 @@ Private Function ExecuteBrowsingContextLocateNodes(ByVal xpath As String, _
                                 allowContextRetarget:=(targetCtx = m_mainContextId))
 End Function
 
-' Custom role-option resolution traverses both the document tree and open ShadowRoots.
-' It preserves exact normalized text, strict visibility, and ambiguity rejection.
-Private Function TryResolveUniqueVisibleRoleOptionDeepOnce(ByVal optionText As String, _
-                                                            ByVal targetCtx As String, _
-                                                            ByRef state As String, _
-                                                            ByRef candidateCount As Long, _
-                                                            ByRef visibleCount As Long) As String
-    Dim params As New Dictionary
+Private Function ExecuteRawLocatorScript(ByVal functionDeclaration As String, _
+                                          ByVal args As Collection, ByVal targetCtx As String) As Object
+    ' Native remote values (e.g. nodes/sharedId) must not pass through the Safety Shell.
     Dim targetDic As New Dictionary
-    Dim args As New Collection
-    Dim functionDeclaration As String
-
-    functionDeclaration = "function(t){" & _
-        "const norm=s=>String(s==null?'':s).replace(/\s+/g,' ').trim();" & _
-        "const vis=e=>{if(!e||!e.isConnected)return false;const s=getComputedStyle(e),r=e.getBoundingClientRect();" & _
-        "return s.display!=='none'&&s.visibility!=='hidden'&&parseFloat(s.opacity||'1')>0&&" & _
-        "(r.width>0||r.height>0||e.getClientRects().length>0);};" & _
-        "const matches=[];const walk=r=>{for(const e of r.querySelectorAll('[role=option]')){" & _
-        "if(norm(e.textContent)===norm(t))matches.push(e);}" & _
-        "for(const e of r.querySelectorAll('*')){if(e.shadowRoot)walk(e.shadowRoot);}};" & _
-        "walk(document);const visible=matches.filter(vis);" & _
-        "if(visible.length===1)return visible[0];" & _
-        "if(visible.length>1)return 'A|'+matches.length+'|'+visible.length;" & _
-        "if(matches.length>0)return 'H|'+matches.length+'|0';" & _
-        "return 'N|0|0';}"
-
-    args.Add NewLocalValue("string", optionText)
+    Dim params As New Dictionary
     If IsRealmRoutedContext(targetCtx) Then
         targetDic.Add "realm", RequireRoutedRealmId(targetCtx, "script.callFunction")
     Else
@@ -6121,8 +6074,34 @@ Private Function TryResolveUniqueVisibleRoleOptionDeepOnce(ByVal optionText As S
     rawRes = ExecuteBiDiCommand("script.callFunction", params, True, True, True, _
                                 (targetCtx = m_mainContextId), ResolveTransportTimeout(5000))
 
+    Set ExecuteRawLocatorScript = ValidateProtocolResponse(rawRes, "script.callFunction")
+End Function
+
+' Custom role-option resolution traverses both the document tree and open ShadowRoots.
+' It preserves exact normalized text, strict visibility, and ambiguity rejection.
+Private Function TryResolveUniqueVisibleRoleOptionDeepOnce(ByVal optionText As String, _
+                                                            ByVal targetCtx As String, _
+                                                            ByRef state As String, _
+                                                            ByRef candidateCount As Long, _
+                                                            ByRef visibleCount As Long) As String
+    Dim args As New Collection
+    Dim functionDeclaration As String
+
+    functionDeclaration = "function(t){" & _
+        "const norm=s=>String(s==null?'':s).replace(/\s+/g,' ').trim();" & _
+        "const vis=" & VisualVisibilityPredicateJs() & ";" & _
+        "const matches=[];const walk=r=>{for(const e of r.querySelectorAll('[role=option]')){" & _
+        "if(norm(e.textContent)===norm(t))matches.push(e);}" & _
+        "for(const e of r.querySelectorAll('*')){if(e.shadowRoot)walk(e.shadowRoot);}};" & _
+        "walk(document);const visible=matches.filter(vis);" & _
+        "if(visible.length===1)return visible[0];" & _
+        "if(visible.length>1)return 'A|'+matches.length+'|'+visible.length;" & _
+        "if(matches.length>0)return 'H|'+matches.length+'|0';" & _
+        "return 'N|0|0';}"
+
+    args.Add NewLocalValue("string", optionText)
     Dim json As Object
-    Set json = ValidateProtocolResponse(rawRes, "script.callFunction")
+    Set json = ExecuteRawLocatorScript(functionDeclaration, args, targetCtx)
 
     Dim resultType As String
     resultType = LCase$(GetPathString(json, "result.result.type"))
@@ -6435,6 +6414,12 @@ Private Function PickFirstVisibleNodeIndex(ByVal nodes As Collection, _
         LogSignalLine "[LOCATE-PREFER-VISIBLE] matched=" & nodes.Count & " | checked=" & n & _
                       " | chose=" & map(k) & " | xpath=" & xpath
     End If
+End Function
+
+' Visual appearance for option matching, explicit visibility queries and SPA appearance signals.
+' Keep separate from VisiblePredicateJs: interactive match preference deliberately treats inert differently.
+Private Function VisualVisibilityPredicateJs() As String
+    VisualVisibilityPredicateJs = "function(e){if(!e||e.nodeType!==1||!e.isConnected)return false;var s=window.getComputedStyle(e),r=e.getBoundingClientRect();return(s.display!=='none'&&s.visibility!=='hidden'&&parseFloat(s.opacity||'1')>0&&(r.width>0||r.height>0||e.getClientRects().length>0))}"
 End Function
 
 ' Visible = connected, has a non-empty box, computed visibility is visible, and no flat-tree
@@ -6887,12 +6872,19 @@ Private Function ShadowXPathLocatorSummary(ByVal xpaths As Variant) As String
     ShadowXPathLocatorSummary = s
 End Function
 
+Private Function ShadowXPathFirstMatchJs() As String
+    ShadowXPathFirstMatchJs = _
+        "const ev=(x,c)=>{const n=document.evaluate(x,c,null,9,null).singleNodeValue;return n&&n.nodeType===1?n:null;};" & _
+        "const m=(r,x)=>{if(r.nodeType===9)return ev(x,r);" & _
+        "if(r.nodeType===11){const f=r.firstChild;return f?ev('..'+x,f):null;}return ev('.'+x,r);};" & _
+        "const fd=(r,x)=>{let n=m(r,x);if(n)return n;" & _
+        "for(const c of r.querySelectorAll('*')){if(c.shadowRoot){n=fd(c.shadowRoot,x);if(n)return n;}}return null;};"
+End Function
+
 Private Function TryResolveShadowElementSharedIdOnce(ByVal xpathArg As Dictionary, _
                                                      ByVal targetCtx As String, _
                                                      Optional ByVal preferVisible As Boolean = False, _
                                                      Optional ByVal locatorSummary As String = "") As String
-    Dim params As New Dictionary
-    Dim targetDic As New Dictionary
     Dim args As New Collection
     Dim functionDeclaration As String
 
@@ -6900,11 +6892,7 @@ Private Function TryResolveShadowElementSharedIdOnce(ByVal xpathArg As Dictionar
     ' Root kinds: Document(9) -> xpath as-is / ShadowRoot(11) -> '..'+xpath from firstChild /
     ' Element (array chain without shadowRoot) -> '.'+xpath.
     functionDeclaration = "function(xps){" & _
-        "const ev=(x,c)=>{const n=document.evaluate(x,c,null,9,null).singleNodeValue;return n&&n.nodeType===1?n:null;};" & _
-        "const m=(r,x)=>{if(r.nodeType===9)return ev(x,r);" & _
-        "if(r.nodeType===11){const f=r.firstChild;return f?ev('..'+x,f):null;}return ev('.'+x,r);};" & _
-        "const fd=(r,x)=>{let n=m(r,x);if(n)return n;" & _
-        "for(const c of r.querySelectorAll('*')){if(c.shadowRoot){n=fd(c.shadowRoot,x);if(n)return n;}}return null;};" & _
+        ShadowXPathFirstMatchJs() & _
         "let el=document;for(const x of xps){el=fd(el.shadowRoot||el,String(x));if(!el)return null;}return el;}"
 
     ' preferVisible: intermediate steps resolve hosts exactly as above. The final step lists
@@ -6914,11 +6902,7 @@ Private Function TryResolveShadowElementSharedIdOnce(ByVal xpathArg As Dictionar
     If preferVisible Then
         Dim pv As String
         pv = "function(xps){" & VisiblePredicateJs()
-        pv = pv & "const ev=(x,c)=>{const n=document.evaluate(x,c,null,9,null).singleNodeValue;return n&&n.nodeType===1?n:null;};"
-        pv = pv & "const m=(r,x)=>{if(r.nodeType===9)return ev(x,r);"
-        pv = pv & "if(r.nodeType===11){const f=r.firstChild;return f?ev('..'+x,f):null;}return ev('.'+x,r);};"
-        pv = pv & "const fd=(r,x)=>{let n=m(r,x);if(n)return n;"
-        pv = pv & "for(const c of r.querySelectorAll('*')){if(c.shadowRoot){n=fd(c.shadowRoot,x);if(n)return n;}}return null;};"
+        pv = pv & ShadowXPathFirstMatchJs()
         pv = pv & "const ea=(x,c)=>{const s=document.evaluate(x,c,null,7,null);const o=[];"
         pv = pv & "if(!s.snapshotLength||s.snapshotItem(0).nodeType!==1)return o;"
         pv = pv & "for(let i=0;i<s.snapshotLength;i++){const n=s.snapshotItem(i);if(n.nodeType===1)o.push(n);}return o;};"
@@ -6935,24 +6919,9 @@ Private Function TryResolveShadowElementSharedIdOnce(ByVal xpathArg As Dictionar
     End If
 
     args.Add xpathArg
-    If IsRealmRoutedContext(targetCtx) Then
-        targetDic.Add "realm", RequireRoutedRealmId(targetCtx, "script.callFunction")
-    Else
-        targetDic.Add "context", targetCtx
-    End If
-
-    params.Add "functionDeclaration", functionDeclaration
-    params.Add "arguments", args
-    params.Add "target", targetDic
-    params.Add "awaitPromise", False
-
-    Dim rawRes As String
-    rawRes = ExecuteBiDiCommand("script.callFunction", params, True, True, True, _
-                                (targetCtx = m_mainContextId), ResolveTransportTimeout(5000))
-
     ' Invalid XPath syntax surfaces here as ERR_JS_EXCEPTION (no polling retry).
     Dim json As Object
-    Set json = ValidateProtocolResponse(rawRes, "script.callFunction")
+    Set json = ExecuteRawLocatorScript(functionDeclaration, args, targetCtx)
 
     Dim resultType As String
     resultType = LCase$(GetPathString(json, "result.result.type"))
@@ -8341,7 +8310,10 @@ Private Function FindContextInfoExactId(ByVal contextList As Collection, _
                                         Optional ByVal currentDepth As Long = 0) As Dictionary
     Const MAX_RECURSION_DEPTH As Long = 20
     On Error GoTo SearchError
-    If currentDepth > MAX_RECURSION_DEPTH Then Exit Function
+    If currentDepth > MAX_RECURSION_DEPTH Then
+        If m_debugMode Then Debug.Print "BiDi Warning: Max context-tree recursion depth reached (" & MAX_RECURSION_DEPTH & ")"
+        Exit Function
+    End If
 
     Dim ctx As Dictionary
     For Each ctx In contextList
@@ -8371,47 +8343,10 @@ SearchError:
 End Function
 
 Private Function ContextTreeContainsExactId(ByVal contextList As Collection, _
-                                            ByVal targetContextId As String, _
-                                            Optional ByVal currentDepth As Long = 0) As Boolean
-    Const MAX_RECURSION_DEPTH As Long = 20
-
-    On Error GoTo SearchError
-
-    If currentDepth > MAX_RECURSION_DEPTH Then
-        If m_debugMode Then
-            Debug.Print "BiDi Warning: Max context-tree recursion depth reached (" & _
-                        MAX_RECURSION_DEPTH & ")"
-        End If
-        Exit Function
-    End If
-
-    Dim ctx As Dictionary
-    For Each ctx In contextList
-        If ctx.Exists("context") Then
-            If StrComp(CStr(ctx("context")), targetContextId, vbBinaryCompare) = 0 Then
-                ContextTreeContainsExactId = True
-                Exit Function
-            End If
-        End If
-
-        Dim childContexts As Object
-        If TryGetObjectField(ctx, "children", childContexts) Then
-            If ContextTreeContainsExactId(childContexts, targetContextId, _
-                                         currentDepth + 1) Then
-                ContextTreeContainsExactId = True
-                Exit Function
-            End If
-        End If
-    Next ctx
-
-    Exit Function
-
-SearchError:
-    If Err.Number = 28 Then ' Out of stack space
-        Debug.Print "BiDi Critical: Stack overflow detected in ContextTreeContainsExactId"
-    ElseIf m_debugMode Then
-        Debug.Print "BiDi Error in ContextTreeContainsExactId: " & Err.description
-    End If
+                                            ByVal targetContextId As String) As Boolean
+    Dim match As Dictionary
+    Set match = FindContextInfoExactId(contextList, targetContextId)
+    ContextTreeContainsExactId = Not match Is Nothing
 End Function
 
 Private Function GetScriptRealmId(Optional ByVal contextId As String = "", _
@@ -8604,7 +8539,7 @@ Private Sub ExecuteRegisterAutoClickerCore(ByVal registrationKey As String, _
     Me.ExecuteSessionSubscribe "log.entryAdded", , True
 
     Dim generation As Double
-    generation = NextAutoClickerGuardGeneration()
+    generation = NextGuardGeneration(m_lastAutoClickerGuardGeneration)
 
     Dim scriptId As String
     Dim addErrNum As Long
@@ -8618,7 +8553,7 @@ Private Sub ExecuteRegisterAutoClickerCore(ByVal registrationKey As String, _
 
         If IsAmbiguousDispatchFailure(addErrNum, addErrSource, addErrDesc) Then
             LogSignalLine "[AUTOCLICKER-AMBIGUOUS] " & AutoClickerSignalLocator(registrationKey) & _
-                          " | generation=" & AutoClickerGenerationLiteral(generation) & _
+                          " | generation=" & GuardGenerationLiteral(generation) & _
                           " | error=" & CStr(addErrNum)
 
             Dim containmentId As String
@@ -8663,7 +8598,7 @@ Private Sub ExecuteRegisterAutoClickerCore(ByVal registrationKey As String, _
     If m_debugMode Then
         Debug.Print "BiDi: AutoClicker registered for " & AutoClickerLocatorSummary(registrationKey) & _
                     " (ID: " & scriptId & ", timeoutMs=" & CStr(vTimeoutMs) & _
-                    ", generation=" & AutoClickerGenerationLiteral(generation) & ")"
+                    ", generation=" & GuardGenerationLiteral(generation) & ")"
     End If
 End Sub
 
@@ -8828,20 +8763,22 @@ End Sub
 ' QueryPerformanceCounter is system-wide and monotonic across wrapper instances. Convert its
 ' millisecond value to an integer-like microsecond generation; the local floor guarantees strict
 ' increase even when two registrations happen inside one timer quantum.
-Private Function NextAutoClickerGuardGeneration() As Double
+Private Function NextGuardGeneration(ByRef lastGeneration As Double) As Double
+    ' QPC is system-wide and monotonic, so a later wrapper instance naturally supersedes any
+    ' orphaned preload from an earlier instance even after local generation state was lost.
     Dim candidate As Double
     candidate = Fix(socket_.nowMs() * 1000#)
 
-    If candidate <= m_lastAutoClickerGuardGeneration Then
-        candidate = m_lastAutoClickerGuardGeneration + 1#
+    If candidate <= lastGeneration Then
+        candidate = lastGeneration + 1#
     End If
 
-    m_lastAutoClickerGuardGeneration = candidate
-    NextAutoClickerGuardGeneration = candidate
+    lastGeneration = candidate
+    NextGuardGeneration = candidate
 End Function
 
-Private Function AutoClickerGenerationLiteral(ByVal generation As Double) As String
-    AutoClickerGenerationLiteral = Format$(generation, "0")
+Private Function GuardGenerationLiteral(ByVal generation As Double) As String
+    GuardGenerationLiteral = Format$(generation, "0")
 End Function
 
 Private Function BuildAutoClickerPreloadSource(ByVal registrationKey As String, _
@@ -8879,9 +8816,24 @@ Private Function BuildAutoClickerPreloadSource(ByVal registrationKey As String, 
     sourceJs = Replace(sourceJs, "{{MODE}}", WebJsonConverter.ConvertToJson(locatorMode))
     sourceJs = Replace(sourceJs, "{{LOCATOR}}", locatorJson)
     sourceJs = Replace(sourceJs, "{{TIMEOUT}}", CStr(timeoutMs))
-    sourceJs = Replace(sourceJs, "{{GENERATION}}", AutoClickerGenerationLiteral(generation))
+    sourceJs = Replace(sourceJs, "{{GENERATION}}", GuardGenerationLiteral(generation))
     sourceJs = Replace(sourceJs, "{{ENABLED}}", enabledLiteral)
     BuildAutoClickerPreloadSource = sourceJs
+End Function
+
+' Shared addPreloadScript transport/validation. Retarget policy remains feature-specific.
+Private Function AddPreloadScriptCore(ByVal sourceJs As String, ByVal featureName As String, _
+                                      ByVal allowContextRetarget As Boolean) As String
+    Dim params As New Dictionary
+    params.Add "functionDeclaration", sourceJs
+    Dim raw As String
+    raw = ExecuteBiDiCommand("script.addPreloadScript", params, True, _
+                             allowAmbiguousRetry:=False, allowContextRetarget:=allowContextRetarget)
+    Dim json As Object
+    Set json = ValidateProtocolResponse(raw, "script.addPreloadScript")
+    AddPreloadScriptCore = RequirePathString( _
+        json, "result.script", ERR_BIDI_PROTOCOL, "BiDi:Protocol:script.addPreloadScript", _
+        featureName & " preload registration succeeded without returning result.script.")
 End Function
 
 Private Function TryAddAutoClickerPreload(ByVal registrationKey As String, _
@@ -8899,21 +8851,8 @@ Private Function TryAddAutoClickerPreload(ByVal registrationKey As String, _
 
     On Error GoTo failed
 
-    Dim params As New Dictionary
-    params.Add "functionDeclaration", _
-               BuildAutoClickerPreloadSource(registrationKey, timeoutMs, generation, enabled)
-
-    Dim strRes As String
-    strRes = ExecuteBiDiCommand("script.addPreloadScript", params, True, _
-                                allowAmbiguousRetry:=False)
-
-    Dim json As Object
-    Set json = ValidateProtocolResponse(strRes, "script.addPreloadScript")
-
-    scriptId = RequirePathString( _
-        json, "result.script", ERR_BIDI_PROTOCOL, _
-        "BiDi:Protocol:script.addPreloadScript", _
-        "AutoClicker preload registration succeeded without returning result.script.")
+    scriptId = AddPreloadScriptCore(BuildAutoClickerPreloadSource(registrationKey, timeoutMs, generation, enabled), _
+                                    "AutoClicker", True)
 
     TryAddAutoClickerPreload = True
     Exit Function
@@ -8938,14 +8877,14 @@ Private Function TryInstallAutoClickerSuppressor(ByVal registrationKey As String
     End If
 
     Dim generation As Double
-    generation = NextAutoClickerGuardGeneration()
+    generation = NextGuardGeneration(m_lastAutoClickerGuardGeneration)
 
     If Not TryAddAutoClickerPreload(registrationKey, 0, generation, False, scriptId, _
                                     failureNumber, failureSource, failureDescription) Then
         MarkAutoClickerContainmentRisk registrationKey
         LogSignalLine "[AUTOCLICKER-CONTAINMENT-FAILED] " & _
                       AutoClickerSignalLocator(registrationKey) & _
-                      " | generation=" & AutoClickerGenerationLiteral(generation) & _
+                      " | generation=" & GuardGenerationLiteral(generation) & _
                       " | error=" & CStr(failureNumber)
         Exit Function
     End If
@@ -8968,7 +8907,7 @@ Private Function TryInstallAutoClickerSuppressor(ByVal registrationKey As String
     End If
 
     LogSignalLine "[AUTOCLICKER-CONTAINED] " & AutoClickerSignalLocator(registrationKey) & _
-                  " | generation=" & AutoClickerGenerationLiteral(generation) & _
+                  " | generation=" & GuardGenerationLiteral(generation) & _
                   " | suppressorId=" & scriptId
 
     TryInstallAutoClickerSuppressor = True
@@ -9254,6 +9193,30 @@ Private Function BodyCaptureScopeAllows(ByVal reqObj As Object, _
     BodyCaptureScopeAllows = DefaultBodySiteScopeAllows(reqObj, eventContext, expectedTopContext, scopeReason, rawText)
 End Function
 
+' Body collector commands deliberately disable all automatic replay/recovery/retarget.
+' Keep their caller-specific interpretation of the raw error and parsed result.
+Private Sub ExecuteBodyCollectorCommand(ByVal method As String, ByRef params As Dictionary, _
+                                        ByRef parsed As Object, ByRef errNum As Long, ByRef errDesc As String)
+    Dim rawRes As String
+
+    On Error Resume Next
+    rawRes = ExecuteBiDiCommand(method, params, True, _
+                                allowAmbiguousRetry:=False, _
+                                allowRecoveryRetry:=False, _
+                                allowContextRetarget:=False, _
+                                commandTimeoutMs:=BODY_GETDATA_TIMEOUT_MS)
+    errNum = Err.Number
+    errDesc = Err.description
+    Err.Clear
+    If errNum = 0 Then Set parsed = ValidateProtocolResponse(rawRes, method)
+    If Err.Number <> 0 Then
+        errNum = Err.Number
+        errDesc = Err.description
+        Err.Clear
+    End If
+    On Error GoTo 0
+End Sub
+
 Private Function TryCreateNetworkDataCollector(ByVal dataType As String, _
                                                ByVal contextId As String, _
                                                ByRef collectorId As String, _
@@ -9270,27 +9233,10 @@ Private Function TryCreateNetworkDataCollector(ByVal dataType As String, _
     params.Add "maxEncodedDataSize", DEFAULT_MAX_COLLECTED_BODY_SIZE
     params.Add "contexts", contexts
 
-    Dim rawRes As String
     Dim parsed As Object
     Dim errNum As Long
     Dim errDesc As String
-
-    On Error Resume Next
-    rawRes = ExecuteBiDiCommand("network.addDataCollector", params, True, _
-                                allowAmbiguousRetry:=False, _
-                                allowRecoveryRetry:=False, _
-                                allowContextRetarget:=False, _
-                                commandTimeoutMs:=BODY_GETDATA_TIMEOUT_MS)
-    errNum = Err.Number
-    errDesc = Err.description
-    Err.Clear
-    If errNum = 0 Then Set parsed = ValidateProtocolResponse(rawRes, "network.addDataCollector")
-    If Err.Number <> 0 Then
-        errNum = Err.Number
-        errDesc = Err.description
-        Err.Clear
-    End If
-    On Error GoTo 0
+    ExecuteBodyCollectorCommand "network.addDataCollector", params, parsed, errNum, errDesc
 
     If errNum <> 0 Or parsed Is Nothing Then
         If Len(errDesc) = 0 Then errDesc = "network.addDataCollector did not return a usable response."
@@ -9327,27 +9273,10 @@ Private Function TryRemoveDataCollectorById(ByVal collectorId As String, _
     Dim params As New Dictionary
     params.Add "collector", collectorId
 
-    Dim rawRes As String
     Dim parsed As Object
     Dim errNum As Long
     Dim errDesc As String
-
-    On Error Resume Next
-    rawRes = ExecuteBiDiCommand("network.removeDataCollector", params, True, _
-                                allowAmbiguousRetry:=False, _
-                                allowRecoveryRetry:=False, _
-                                allowContextRetarget:=False, _
-                                commandTimeoutMs:=BODY_GETDATA_TIMEOUT_MS)
-    errNum = Err.Number
-    errDesc = Err.description
-    Err.Clear
-    If errNum = 0 Then Set parsed = ValidateProtocolResponse(rawRes, "network.removeDataCollector")
-    If Err.Number <> 0 Then
-        errNum = Err.Number
-        errDesc = Err.description
-        Err.Clear
-    End If
-    On Error GoTo 0
+    ExecuteBodyCollectorCommand "network.removeDataCollector", params, parsed, errNum, errDesc
 
     If errNum = 0 And Not parsed Is Nothing Then
         TryRemoveDataCollectorById = True
@@ -9364,50 +9293,41 @@ Private Function TryRemoveDataCollectorById(ByVal collectorId As String, _
     failureReason = CompactBodyDiagnostic(errDesc)
 End Function
 
-Private Function ReleaseBodyDataCollectorBestEffort(ByRef failureReason As String) As Boolean
+' Shared cleanup state machine; failed confirmation keeps the collector id for later cleanup.
+Private Function ReleaseDataCollectorCore(ByRef collectorId As String, ByRef collectorContextId As String, _
+                                          ByRef cleanupRequired As Boolean, ByRef captureActive As Boolean, _
+                                          ByRef failureReason As String) As Boolean
     failureReason = vbNullString
-    ReleaseBodyDataCollectorBestEffort = True
+    ReleaseDataCollectorCore = True
 
-    If Len(m_bodyCollectorId) = 0 Then
-        m_bodyCollectorCleanupRequired = False
-        m_bodyCaptureActive = False
+    If Len(collectorId) = 0 Then
+        cleanupRequired = False
+        captureActive = False
         Exit Function
     End If
 
-    If TryRemoveDataCollectorById(m_bodyCollectorId, failureReason) Then
-        m_bodyCollectorId = vbNullString
-        m_bodyCollectorContextId = vbNullString
-        m_bodyCollectorCleanupRequired = False
-        m_bodyCaptureActive = False
+    If TryRemoveDataCollectorById(collectorId, failureReason) Then
+        collectorId = vbNullString
+        collectorContextId = vbNullString
+        cleanupRequired = False
+        captureActive = False
         Exit Function
     End If
 
-    m_bodyCollectorCleanupRequired = True
-    m_bodyCaptureActive = False
-    ReleaseBodyDataCollectorBestEffort = False
+    cleanupRequired = True
+    captureActive = False
+    ReleaseDataCollectorCore = False
+End Function
+
+Private Function ReleaseBodyDataCollectorBestEffort(ByRef failureReason As String) As Boolean
+    ReleaseBodyDataCollectorBestEffort = ReleaseDataCollectorCore( _
+        m_bodyCollectorId, m_bodyCollectorContextId, m_bodyCollectorCleanupRequired, m_bodyCaptureActive, failureReason)
 End Function
 
 Private Function ReleaseRequestBodyDataCollectorBestEffort(ByRef failureReason As String) As Boolean
-    failureReason = vbNullString
-    ReleaseRequestBodyDataCollectorBestEffort = True
-
-    If Len(m_requestBodyCollectorId) = 0 Then
-        m_requestBodyCollectorCleanupRequired = False
-        m_requestBodyCaptureActive = False
-        Exit Function
-    End If
-
-    If TryRemoveDataCollectorById(m_requestBodyCollectorId, failureReason) Then
-        m_requestBodyCollectorId = vbNullString
-        m_requestBodyCollectorContextId = vbNullString
-        m_requestBodyCollectorCleanupRequired = False
-        m_requestBodyCaptureActive = False
-        Exit Function
-    End If
-
-    m_requestBodyCollectorCleanupRequired = True
-    m_requestBodyCaptureActive = False
-    ReleaseRequestBodyDataCollectorBestEffort = False
+    ReleaseRequestBodyDataCollectorBestEffort = ReleaseDataCollectorCore( _
+        m_requestBodyCollectorId, m_requestBodyCollectorContextId, m_requestBodyCollectorCleanupRequired, _
+        m_requestBodyCaptureActive, failureReason)
 End Function
 
 
@@ -9490,6 +9410,91 @@ Private Sub BumpBodySkipSummary(ByVal reason As String, _
     BumpBodySkipSummaryCore m_bodySkipSummary, reason, method, normalizedKey, mime, requestId
 End Sub
 
+' Both data directions share candidate admission, but their collector and counters stay independent.
+Private Sub ConsiderBodyCandidateCore(ByVal params As Object, ByVal reqObj As Object, _
+                                      ByVal bodyObj As Object, ByVal bodyUrl As String, _
+                                      ByVal normalizedKey As String, ByVal requestId As String, _
+                                      ByVal method As String, ByVal mime As String, ByVal statusText As String, _
+                                      ByVal expectedContext As String, ByVal isRequest As Boolean, _
+                                      ByRef candidates As Collection, ByRef candidateCounts As Dictionary, _
+                                      ByRef skipSummary As Dictionary, ByRef rawText As String)
+    Dim scopeReason As String
+    Dim scopeAllowed As Boolean
+    scopeAllowed = BodyCaptureScopeAllows(reqObj, normalizedKey, GetPathString(params, "context"), _
+                                          expectedContext, scopeReason, rawText)
+    ' For response events, derive the method after the scope check (including skip diagnostics).
+    If Not isRequest Then
+        method = GetPathString(params, "request.method")
+        If Len(method) = 0 Then method = "?"
+    End If
+    If Not scopeAllowed Then
+        BumpBodySkipSummaryCore skipSummary, scopeReason, method, normalizedKey, mime, requestId
+        Exit Sub
+    End If
+
+    If RecorderRedirectCount(params) > 0 Then
+        BumpBodySkipSummaryCore skipSummary, "redirect", method, normalizedKey, mime, requestId
+        Exit Sub
+    End If
+
+    Dim bodySizeKnown As Boolean
+    Dim bodySize As Double
+    If bodyObj.Exists("bodySize") Then
+        If Not IsObject(bodyObj("bodySize")) And Not IsNull(bodyObj("bodySize")) Then
+            If IsNumeric(bodyObj("bodySize")) Then
+                bodySize = CDbl(bodyObj("bodySize"))
+                bodySizeKnown = True
+            End If
+        End If
+    End If
+
+    If bodySizeKnown Then
+        If isRequest And bodySize <= 0 Then Exit Sub
+        If bodySize > CDbl(DEFAULT_MAX_COLLECTED_BODY_SIZE) Then
+            BumpBodySkipSummaryCore skipSummary, "oversize", method, normalizedKey, mime, requestId
+            Exit Sub
+        End If
+    End If
+
+    If candidates Is Nothing Then Set candidates = New Collection
+    If candidateCounts Is Nothing Then Set candidateCounts = New Dictionary
+
+    Dim candidateKey As String
+    candidateKey = UCase$(method) & "|" & BodyCaptureIdentityUrl(bodyUrl) & "|" & LCase$(mime)
+
+    Dim acceptedForKey As Long
+    If candidateCounts.Exists(candidateKey) Then acceptedForKey = CLng(candidateCounts(candidateKey))
+    If acceptedForKey >= MAX_BODY_PER_KEY Then
+        BumpBodySkipSummaryCore skipSummary, "cap", method, normalizedKey, mime, requestId
+        Exit Sub
+    End If
+
+    If candidates.Count >= MAX_BODY_CANDIDATE_INDEX Then
+        BumpBodySkipSummaryCore skipSummary, "index-cap", method, normalizedKey, mime, requestId
+        Exit Sub
+    End If
+
+    Dim candidate As New Dictionary
+    candidate.Add "requestId", requestId
+    candidate.Add "method", method
+    candidate.Add "key", normalizedKey
+    candidate.Add "mime", mime
+    candidate.Add "status", statusText
+    candidate.Add "bodySizeKnown", bodySizeKnown
+    candidate.Add "bodySize", bodySize
+    m_bodyCandidateSeq = m_bodyCandidateSeq + 1
+    candidate.Add "seq", m_bodyCandidateSeq
+    candidate.Add "at", EventArrivalRelSec()
+    candidate.Add "explicit", BodyCapturePatternMatches(normalizedKey)
+    candidates.Add candidate
+
+    If candidateCounts.Exists(candidateKey) Then
+        candidateCounts(candidateKey) = CLng(candidateCounts(candidateKey)) + 1
+    Else
+        candidateCounts.Add candidateKey, 1
+    End If
+End Sub
+
 Private Sub ConsiderResponseBodyCandidate(ByVal params As Object, _
                                           ByVal responseObj As Object, _
                                           ByVal mime As String, _
@@ -9506,85 +9511,9 @@ Private Sub ConsiderResponseBodyCandidate(ByVal params As Object, _
     Dim reqObj As Object
     Set reqObj = GetPathObject(params, "request")
 
-    Dim scopeReason As String
-    Dim responseContext As String
-    responseContext = GetPathString(params, "context")
-    If Not BodyCaptureScopeAllows(reqObj, normalizedKey, responseContext, m_bodyCollectorContextId, scopeReason, rawText) Then
-        Dim skippedMethod As String
-        skippedMethod = GetPathString(params, "request.method")
-        If Len(skippedMethod) = 0 Then skippedMethod = "?"
-        BumpBodySkipSummary scopeReason, skippedMethod, normalizedKey, mime, requestId
-        Exit Sub
-    End If
-
-    Dim method As String
-    method = GetPathString(params, "request.method")
-    If Len(method) = 0 Then method = "?"
-
-    Dim redirectCount As Long
-    Dim redirectText As String
-    redirectText = GetPathString(params, "redirectCount")
-    If Len(redirectText) > 0 And IsNumeric(redirectText) Then redirectCount = CLng(redirectText)
-    If redirectCount > 0 Then
-        BumpBodySkipSummary "redirect", method, normalizedKey, mime, requestId
-        Exit Sub
-    End If
-
-    Dim bodySizeKnown As Boolean
-    Dim bodySize As Double
-    If responseObj.Exists("bodySize") Then
-        If Not IsObject(responseObj("bodySize")) And Not IsNull(responseObj("bodySize")) Then
-            If IsNumeric(responseObj("bodySize")) Then
-                bodySize = CDbl(responseObj("bodySize"))
-                bodySizeKnown = True
-            End If
-        End If
-    End If
-
-    If bodySizeKnown Then
-        If bodySize > CDbl(DEFAULT_MAX_COLLECTED_BODY_SIZE) Then
-            BumpBodySkipSummary "oversize", method, normalizedKey, mime, requestId
-            Exit Sub
-        End If
-    End If
-
-    If m_bodyCandidates Is Nothing Then Set m_bodyCandidates = New Collection
-    If m_bodyCandidateCountByKey Is Nothing Then Set m_bodyCandidateCountByKey = New Dictionary
-
-    Dim candidateKey As String
-    candidateKey = UCase$(method) & "|" & BodyCaptureIdentityUrl(responseUrl) & "|" & LCase$(mime)
-
-    Dim acceptedForKey As Long
-    If m_bodyCandidateCountByKey.Exists(candidateKey) Then acceptedForKey = CLng(m_bodyCandidateCountByKey(candidateKey))
-    If acceptedForKey >= MAX_BODY_PER_KEY Then
-        BumpBodySkipSummary "cap", method, normalizedKey, mime, requestId
-        Exit Sub
-    End If
-
-    If m_bodyCandidates.Count >= MAX_BODY_CANDIDATE_INDEX Then
-        BumpBodySkipSummary "index-cap", method, normalizedKey, mime, requestId
-        Exit Sub
-    End If
-
-    Dim candidate As New Dictionary
-    candidate.Add "requestId", requestId
-    candidate.Add "method", method
-    candidate.Add "key", normalizedKey
-    candidate.Add "mime", mime
-    candidate.Add "status", statusText
-    candidate.Add "bodySizeKnown", bodySizeKnown
-    candidate.Add "bodySize", bodySize
-    m_bodyCandidateSeq = m_bodyCandidateSeq + 1
-    candidate.Add "seq", m_bodyCandidateSeq
-    candidate.Add "at", EventArrivalRelSec()
-    candidate.Add "explicit", BodyCapturePatternMatches(normalizedKey)
-    m_bodyCandidates.Add candidate
-
-    If m_bodyCandidateCountByKey.Exists(candidateKey) Then
-        m_bodyCandidateCountByKey(candidateKey) = CLng(m_bodyCandidateCountByKey(candidateKey)) + 1
-    Else
-        m_bodyCandidateCountByKey.Add candidateKey, 1
-    End If
+    ConsiderBodyCandidateCore params, reqObj, responseObj, responseUrl, normalizedKey, requestId, _
+                              vbNullString, mime, statusText, m_bodyCollectorContextId, False, _
+                              m_bodyCandidates, m_bodyCandidateCountByKey, m_bodySkipSummary, rawText
 End Sub
 
 Private Function GetRequestContentType(ByVal reqObj As Object) As String
@@ -9614,79 +9543,9 @@ Private Sub ConsiderRequestBodyCandidate(ByVal params As Object, _
     contentType = GetRequestContentType(reqObj)
     If InStr(1, LCase$(contentType), "json", vbBinaryCompare) = 0 Then Exit Sub
 
-    Dim scopeReason As String
-    Dim requestContext As String
-    requestContext = GetPathString(params, "context")
-    If Not BodyCaptureScopeAllows(reqObj, normalizedKey, requestContext, m_requestBodyCollectorContextId, scopeReason, rawText) Then
-        BumpRequestBodySkipSummary scopeReason, method, normalizedKey, contentType, requestId
-        Exit Sub
-    End If
-
-    Dim redirectCount As Long
-    Dim redirectText As String
-    redirectText = GetPathString(params, "redirectCount")
-    If Len(redirectText) > 0 And IsNumeric(redirectText) Then redirectCount = CLng(redirectText)
-    If redirectCount > 0 Then
-        BumpRequestBodySkipSummary "redirect", method, normalizedKey, contentType, requestId
-        Exit Sub
-    End If
-
-    Dim bodySizeKnown As Boolean
-    Dim bodySize As Double
-    If reqObj.Exists("bodySize") Then
-        If Not IsObject(reqObj("bodySize")) And Not IsNull(reqObj("bodySize")) Then
-            If IsNumeric(reqObj("bodySize")) Then
-                bodySize = CDbl(reqObj("bodySize"))
-                bodySizeKnown = True
-            End If
-        End If
-    End If
-
-    If bodySizeKnown Then
-        If bodySize <= 0 Then Exit Sub
-        If bodySize > CDbl(DEFAULT_MAX_COLLECTED_BODY_SIZE) Then
-            BumpRequestBodySkipSummary "oversize", method, normalizedKey, contentType, requestId
-            Exit Sub
-        End If
-    End If
-
-    If m_requestBodyCandidates Is Nothing Then Set m_requestBodyCandidates = New Collection
-    If m_requestBodyCandidateCountByKey Is Nothing Then Set m_requestBodyCandidateCountByKey = New Dictionary
-
-    Dim candidateKey As String
-    candidateKey = UCase$(method) & "|" & BodyCaptureIdentityUrl(reqUrl) & "|" & LCase$(contentType)
-
-    Dim acceptedForKey As Long
-    If m_requestBodyCandidateCountByKey.Exists(candidateKey) Then acceptedForKey = CLng(m_requestBodyCandidateCountByKey(candidateKey))
-    If acceptedForKey >= MAX_BODY_PER_KEY Then
-        BumpRequestBodySkipSummary "cap", method, normalizedKey, contentType, requestId
-        Exit Sub
-    End If
-
-    If m_requestBodyCandidates.Count >= MAX_BODY_CANDIDATE_INDEX Then
-        BumpRequestBodySkipSummary "index-cap", method, normalizedKey, contentType, requestId
-        Exit Sub
-    End If
-
-    Dim candidate As New Dictionary
-    candidate.Add "requestId", requestId
-    candidate.Add "method", method
-    candidate.Add "key", normalizedKey
-    candidate.Add "mime", contentType
-    candidate.Add "status", "-"
-    candidate.Add "bodySizeKnown", bodySizeKnown
-    candidate.Add "bodySize", bodySize
-    m_bodyCandidateSeq = m_bodyCandidateSeq + 1
-    candidate.Add "seq", m_bodyCandidateSeq
-    candidate.Add "at", EventArrivalRelSec()
-    candidate.Add "explicit", BodyCapturePatternMatches(normalizedKey)
-    m_requestBodyCandidates.Add candidate
-
-    If m_requestBodyCandidateCountByKey.Exists(candidateKey) Then
-        m_requestBodyCandidateCountByKey(candidateKey) = CLng(m_requestBodyCandidateCountByKey(candidateKey)) + 1
-    Else
-        m_requestBodyCandidateCountByKey.Add candidateKey, 1
-    End If
+    ConsiderBodyCandidateCore params, reqObj, reqObj, reqUrl, normalizedKey, requestId, _
+                              method, contentType, "-", m_requestBodyCollectorContextId, True, _
+                              m_requestBodyCandidates, m_requestBodyCandidateCountByKey, m_requestBodySkipSummary, rawText
 End Sub
 
 Private Function CompactBodyDiagnostic(ByVal Value As String) As String
@@ -9722,27 +9581,10 @@ Private Function TryGetCapturedBody(ByVal dataType As String, _
     params.Add "disown", True
     params.Add "request", CStr(candidate("requestId"))
 
-    Dim rawRes As String
     Dim parsed As Object
     Dim errNum As Long
     Dim errDesc As String
-
-    On Error Resume Next
-    rawRes = ExecuteBiDiCommand("network.getData", params, True, _
-                                allowAmbiguousRetry:=False, _
-                                allowRecoveryRetry:=False, _
-                                allowContextRetarget:=False, _
-                                commandTimeoutMs:=BODY_GETDATA_TIMEOUT_MS)
-    errNum = Err.Number
-    errDesc = Err.description
-    Err.Clear
-    If errNum = 0 Then Set parsed = ValidateProtocolResponse(rawRes, "network.getData")
-    If Err.Number <> 0 Then
-        errNum = Err.Number
-        errDesc = Err.description
-        Err.Clear
-    End If
-    On Error GoTo 0
+    ExecuteBodyCollectorCommand "network.getData", params, parsed, errNum, errDesc
 
     If errNum <> 0 Or parsed Is Nothing Then
         failureDetail = CompactBodyDiagnostic(errDesc)
@@ -9778,22 +9620,6 @@ Private Function TryGetCapturedBody(ByVal dataType As String, _
     Call TryGetScalarTextField(bytesObj, "value", bodyText)
 
     TryGetCapturedBody = True
-End Function
-
-Private Function TryGetCapturedResponseBody(ByVal candidate As Dictionary, _
-                                            ByRef bodyText As String, _
-                                            ByRef failureReason As String, _
-                                            ByRef failureDetail As String) As Boolean
-    TryGetCapturedResponseBody = TryGetCapturedBody( _
-        "response", m_bodyCollectorId, candidate, bodyText, failureReason, failureDetail)
-End Function
-
-Private Function TryGetCapturedRequestBody(ByVal candidate As Dictionary, _
-                                           ByRef bodyText As String, _
-                                           ByRef failureReason As String, _
-                                           ByRef failureDetail As String) As Boolean
-    TryGetCapturedRequestBody = TryGetCapturedBody( _
-        "request", m_requestBodyCollectorId, candidate, bodyText, failureReason, failureDetail)
 End Function
 
 
@@ -10614,6 +10440,117 @@ Private Function SelectBodyCandidates(ByVal candidates As Collection, ByVal isRe
 End Function
 
 
+Private Sub AppendBodyStoreConfig(ByVal output As Collection, ByVal dataType As String)
+    output.Add "BODY-CONFIG | dataType=" & dataType & " | mime=json-only | patterns=" & _
+               BodyCapturePatternsSummary() & " | retrievalScope=top-context+sec-fetch-site-default-or-explicit-pattern | collectorMaxEncodedDataSize=" & _
+               CStr(DEFAULT_MAX_COLLECTED_BODY_SIZE) & " | maxLoggedChars=" & _
+               CStr(DEFAULT_MAX_LOGGED_BODY_CHARS) & " | maxCount=" & _
+               CStr(MAX_BODY_CAPTURE_COUNT) & " | maxCandidates=" & CStr(MAX_BODY_CANDIDATE_INDEX) & " | selection=" & BODY_SELECTION_DESC & " | maxPerMethodKeyMime=" & CStr(MAX_BODY_PER_KEY) & _
+               " | aiCompact=True | frameJson=True | embeddedJson=True | losslessSourceMaxChars=" & CStr(BODY_AI_LOSSLESS_SOURCE_MAX_CHARS) & _
+               " | maxStringChars=" & CStr(BODY_AI_MAX_STRING_CHARS) & _
+               " | maxArrayItems=" & CStr(BODY_AI_MAX_ARRAY_ITEMS) & _
+               " | maxObjectMembers=" & CStr(BODY_AI_MAX_OBJECT_MEMBERS) & _
+               " | strictStringChars=" & CStr(BODY_AI_STRICT_MAX_STRING_CHARS) & _
+               " | strictArrayItems=" & CStr(BODY_AI_STRICT_MAX_ARRAY_ITEMS) & _
+               " | strictObjectMembers=" & CStr(BODY_AI_STRICT_MAX_OBJECT_MEMBERS)
+End Sub
+
+' Preserve collector id by reference: after a command failure/cleanup, the next
+' iteration observes exactly the same live id as the previous direction-specific loop.
+Private Sub AppendCapturedBodies(ByVal output As Collection, ByVal dataType As String, _
+                                 ByRef collectorId As String, ByVal candidates As Collection, _
+                                 ByVal captureActive As Boolean, ByVal unavailableReason As String)
+    If Not captureActive Then
+        If Len(unavailableReason) = 0 Then unavailableReason = "collector unavailable"
+        output.Add "[BODY-DISABLED] " & UCase$(dataType) & " | reason=" & CompactBodyDiagnostic(unavailableReason)
+        Exit Sub
+    End If
+    If candidates Is Nothing Then Exit Sub
+
+    Dim isRequest As Boolean
+    isRequest = (dataType = "request")
+    Dim candidate As Variant
+    For Each candidate In SelectBodyCandidates(candidates, isRequest)
+        Dim bodyText As String
+        Dim missReason As String
+        Dim missDetail As String
+        Dim idText As String
+        idText = ShortId(CStr(candidate("requestId")))
+
+        Dim getDataOk As Boolean
+        getDataOk = TryGetCapturedBody(dataType, collectorId, candidate, bodyText, missReason, missDetail)
+
+        If getDataOk Then
+            Dim sourceChars As Long
+            sourceChars = Len(bodyText)
+
+            Dim wasCompacted As Boolean
+            Dim wasNormalized As Boolean
+            bodyText = CompactBodyForAiLog(bodyText, wasCompacted, wasNormalized)
+
+            Dim wasTruncated As Boolean
+            wasTruncated = False
+            If Len(bodyText) > DEFAULT_MAX_LOGGED_BODY_CHARS Then
+                bodyText = Left$(bodyText, DEFAULT_MAX_LOGGED_BODY_CHARS)
+                wasTruncated = True
+            End If
+
+            Dim sizeText As String
+            If CBool(candidate("bodySizeKnown")) Then
+                sizeText = CStr(candidate("bodySize"))
+            Else
+                sizeText = "unknown"
+            End If
+
+            Dim bodyHeader As String
+            bodyHeader = "[BODY] " & UCase$(dataType) & " | id=" & idText & _
+                         " | method=" & CStr(candidate("method"))
+            If Not isRequest Then bodyHeader = bodyHeader & " | status=" & CStr(candidate("status"))
+            output.Add bodyHeader & " | mime=" & CStr(candidate("mime")) & _
+                       " | key=" & CStr(candidate("key")) & _
+                       " | bodySize=" & sizeText & _
+                       " | sourceChars=" & CStr(sourceChars) & _
+                       " | loggedChars=" & CStr(Len(bodyText)) & _
+                       " | normalized=" & LCase$(CStr(wasNormalized)) & _
+                       " | compacted=" & LCase$(CStr(wasCompacted)) & _
+                       " | truncated=" & LCase$(CStr(wasTruncated)) & _
+                       " | priority=" & CStr(candidate("priority")) & " | at=" & Format$(candidate("at"), "0.00")
+            output.Add bodyText
+            output.Add "[/BODY]"
+        Else
+            Dim missLine As String
+            If isRequest Then
+                missLine = "[BODY-MISS] REQUEST | id=" & idText & " | reason=" & missReason & _
+                           " | method=" & CStr(candidate("method")) & " | mime=" & CStr(candidate("mime"))
+            Else
+                missLine = "[BODY-MISS] RESPONSE | reason=" & missReason & " | id=" & idText & _
+                           " | method=" & CStr(candidate("method"))
+            End If
+            missLine = missLine & " | key=" & CStr(candidate("key")) & _
+                       " | priority=" & CStr(candidate("priority")) & " | at=" & Format$(candidate("at"), "0.00")
+            If Len(missDetail) > 0 Then missLine = missLine & " | detail=" & missDetail
+            output.Add missLine
+        End If
+    Next candidate
+End Sub
+
+Private Sub AppendBodySkipOutput(ByVal output As Collection, ByVal summaryMap As Dictionary, _
+                                 ByVal isRequest As Boolean)
+    If summaryMap Is Nothing Then Exit Sub
+    Dim summaryKey As Variant, summary As Dictionary, prefix As String
+    prefix = "[BODY-SKIP]"
+    If isRequest Then prefix = prefix & " REQUEST |"
+    For Each summaryKey In summaryMap.keys
+        Set summary = summaryMap(summaryKey)
+        output.Add prefix & " reason=" & CStr(summary("reason")) & _
+                   " | count=" & CStr(summary("count")) & _
+                   " | firstId=" & ShortId(CStr(summary("firstId"))) & _
+                   " | method=" & CStr(summary("method")) & _
+                   " | mime=" & CStr(summary("mime")) & _
+                   " | key=" & CStr(summary("key"))
+    Next summaryKey
+End Sub
+
 Private Function BuildDiscoveryBodyStoreOutput() As Collection
     Dim output As New Collection
     Set BuildDiscoveryBodyStoreOutput = output
@@ -10622,34 +10559,8 @@ Private Function BuildDiscoveryBodyStoreOutput() As Collection
 
     output.Add "=== BODY STORE (Optional Network Bodies) ==="
     output.Add "BODY-SECURITY | Request/response bodies may contain credentials, personal, authentication, or confidential data. Default BODY STORE retrieval/logging requires the recorder top-level context plus Sec-Fetch-Site same-origin/same-site/none; explicit AddBodyCapturePattern entries override that allow-list. The browser-side BiDi collector may still temporarily retain other response data until collector cleanup. Review logs before sharing with AI or public forums."
-    If m_bodyCaptureRequested Then
-        output.Add "BODY-CONFIG | dataType=response | mime=json-only | patterns=" & _
-                   BodyCapturePatternsSummary() & " | retrievalScope=top-context+sec-fetch-site-default-or-explicit-pattern | collectorMaxEncodedDataSize=" & _
-                   CStr(DEFAULT_MAX_COLLECTED_BODY_SIZE) & " | maxLoggedChars=" & _
-                   CStr(DEFAULT_MAX_LOGGED_BODY_CHARS) & " | maxCount=" & _
-                   CStr(MAX_BODY_CAPTURE_COUNT) & " | maxCandidates=" & CStr(MAX_BODY_CANDIDATE_INDEX) & " | selection=" & BODY_SELECTION_DESC & " | maxPerMethodKeyMime=" & CStr(MAX_BODY_PER_KEY) & _
-                   " | aiCompact=True | frameJson=True | embeddedJson=True | losslessSourceMaxChars=" & CStr(BODY_AI_LOSSLESS_SOURCE_MAX_CHARS) & _
-                   " | maxStringChars=" & CStr(BODY_AI_MAX_STRING_CHARS) & _
-                   " | maxArrayItems=" & CStr(BODY_AI_MAX_ARRAY_ITEMS) & _
-                   " | maxObjectMembers=" & CStr(BODY_AI_MAX_OBJECT_MEMBERS) & _
-                   " | strictStringChars=" & CStr(BODY_AI_STRICT_MAX_STRING_CHARS) & _
-                   " | strictArrayItems=" & CStr(BODY_AI_STRICT_MAX_ARRAY_ITEMS) & _
-                   " | strictObjectMembers=" & CStr(BODY_AI_STRICT_MAX_OBJECT_MEMBERS)
-    End If
-    If m_requestBodyCaptureRequested Then
-        output.Add "BODY-CONFIG | dataType=request | mime=json-only | patterns=" & _
-                   BodyCapturePatternsSummary() & " | retrievalScope=top-context+sec-fetch-site-default-or-explicit-pattern | collectorMaxEncodedDataSize=" & _
-                   CStr(DEFAULT_MAX_COLLECTED_BODY_SIZE) & " | maxLoggedChars=" & _
-                   CStr(DEFAULT_MAX_LOGGED_BODY_CHARS) & " | maxCount=" & _
-                   CStr(MAX_BODY_CAPTURE_COUNT) & " | maxCandidates=" & CStr(MAX_BODY_CANDIDATE_INDEX) & " | selection=" & BODY_SELECTION_DESC & " | maxPerMethodKeyMime=" & CStr(MAX_BODY_PER_KEY) & _
-                   " | aiCompact=True | frameJson=True | embeddedJson=True | losslessSourceMaxChars=" & CStr(BODY_AI_LOSSLESS_SOURCE_MAX_CHARS) & _
-                   " | maxStringChars=" & CStr(BODY_AI_MAX_STRING_CHARS) & _
-                   " | maxArrayItems=" & CStr(BODY_AI_MAX_ARRAY_ITEMS) & _
-                   " | maxObjectMembers=" & CStr(BODY_AI_MAX_OBJECT_MEMBERS) & _
-                   " | strictStringChars=" & CStr(BODY_AI_STRICT_MAX_STRING_CHARS) & _
-                   " | strictArrayItems=" & CStr(BODY_AI_STRICT_MAX_ARRAY_ITEMS) & _
-                   " | strictObjectMembers=" & CStr(BODY_AI_STRICT_MAX_OBJECT_MEMBERS)
-    End If
+    If m_bodyCaptureRequested Then AppendBodyStoreConfig output, "response"
+    If m_requestBodyCaptureRequested Then AppendBodyStoreConfig output, "request"
 
     ' Never introduce synchronous getData round-trips while a SPA wait is measuring quietness or
     ' while the async event FIFO is being dispatched. Stop normally satisfies both conditions.
@@ -10657,173 +10568,17 @@ Private Function BuildDiscoveryBodyStoreOutput() As Collection
         output.Add "[BODY-DISABLED] reason=unsafe-recovery-boundary | waitDepth=" & _
                    CStr(m_waitStackDepth) & " | processingQueue=" & LCase$(CStr(m_isProcessingQueue))
     Else
-        If m_bodyCaptureRequested Then
-            If Not m_bodyCaptureActive Then
-                Dim Unavailable As String
-                Unavailable = m_bodyCaptureUnavailableReason
-                If Len(Unavailable) = 0 Then Unavailable = "collector unavailable"
-                output.Add "[BODY-DISABLED] RESPONSE | reason=" & CompactBodyDiagnostic(Unavailable)
-            ElseIf Not m_bodyCandidates Is Nothing Then
-                Dim candidate As Variant
-                For Each candidate In SelectBodyCandidates(m_bodyCandidates, False)
-                    Dim bodyText As String
-                    Dim missReason As String
-                    Dim missDetail As String
-                    Dim idText As String
-                    idText = ShortId(CStr(candidate("requestId")))
-
-                    Dim getDataOk As Boolean
-                    getDataOk = TryGetCapturedResponseBody(candidate, bodyText, missReason, missDetail)
-
-                    If getDataOk Then
-                        Dim sourceChars As Long
-                        sourceChars = Len(bodyText)
-
-                        Dim wasCompacted As Boolean
-                        Dim wasNormalized As Boolean
-                        bodyText = CompactBodyForAiLog(bodyText, wasCompacted, wasNormalized)
-
-                        Dim wasTruncated As Boolean
-                        wasTruncated = False
-                        If Len(bodyText) > DEFAULT_MAX_LOGGED_BODY_CHARS Then
-                            bodyText = Left$(bodyText, DEFAULT_MAX_LOGGED_BODY_CHARS)
-                            wasTruncated = True
-                        End If
-
-                        Dim sizeText As String
-                        If CBool(candidate("bodySizeKnown")) Then
-                            sizeText = CStr(candidate("bodySize"))
-                        Else
-                            sizeText = "unknown"
-                        End If
-
-                        output.Add "[BODY] RESPONSE | id=" & idText & _
-                                   " | method=" & CStr(candidate("method")) & _
-                                   " | status=" & CStr(candidate("status")) & _
-                                   " | mime=" & CStr(candidate("mime")) & _
-                                   " | key=" & CStr(candidate("key")) & _
-                                   " | bodySize=" & sizeText & _
-                                   " | sourceChars=" & CStr(sourceChars) & _
-                                   " | loggedChars=" & CStr(Len(bodyText)) & _
-                                   " | normalized=" & LCase$(CStr(wasNormalized)) & _
-                                   " | compacted=" & LCase$(CStr(wasCompacted)) & _
-                                   " | truncated=" & LCase$(CStr(wasTruncated)) & _
-                                   " | priority=" & CStr(candidate("priority")) & " | at=" & Format$(candidate("at"), "0.00")
-                        output.Add bodyText
-                        output.Add "[/BODY]"
-                    Else
-                        Dim missLine As String
-                        missLine = "[BODY-MISS] RESPONSE | reason=" & missReason & _
-                                   " | id=" & idText & _
-                                   " | method=" & CStr(candidate("method")) & _
-                                   " | key=" & CStr(candidate("key")) & _
-                                   " | priority=" & CStr(candidate("priority")) & " | at=" & Format$(candidate("at"), "0.00")
-                        If Len(missDetail) > 0 Then missLine = missLine & " | detail=" & missDetail
-                        output.Add missLine
-                    End If
-                Next candidate
-            End If
-        End If
-
-        If m_requestBodyCaptureRequested Then
-            If Not m_requestBodyCaptureActive Then
-                Dim reqUnavailable As String
-                reqUnavailable = m_requestBodyCaptureUnavailableReason
-                If Len(reqUnavailable) = 0 Then reqUnavailable = "collector unavailable"
-                output.Add "[BODY-DISABLED] REQUEST | reason=" & CompactBodyDiagnostic(reqUnavailable)
-            ElseIf Not m_requestBodyCandidates Is Nothing Then
-                Dim reqCandidate As Variant
-                For Each reqCandidate In SelectBodyCandidates(m_requestBodyCandidates, True)
-                    Dim reqBodyText As String
-                    Dim reqMissReason As String
-                    Dim reqMissDetail As String
-                    Dim reqIdText As String
-                    reqIdText = ShortId(CStr(reqCandidate("requestId")))
-
-                    Dim reqGetDataOk As Boolean
-                    reqGetDataOk = TryGetCapturedRequestBody(reqCandidate, reqBodyText, reqMissReason, reqMissDetail)
-
-                    If reqGetDataOk Then
-                        Dim reqSourceChars As Long
-                        reqSourceChars = Len(reqBodyText)
-
-                        Dim reqWasCompacted As Boolean
-                        Dim reqWasNormalized As Boolean
-                        reqBodyText = CompactBodyForAiLog(reqBodyText, reqWasCompacted, reqWasNormalized)
-
-                        Dim reqWasTruncated As Boolean
-                        reqWasTruncated = False
-                        If Len(reqBodyText) > DEFAULT_MAX_LOGGED_BODY_CHARS Then
-                            reqBodyText = Left$(reqBodyText, DEFAULT_MAX_LOGGED_BODY_CHARS)
-                            reqWasTruncated = True
-                        End If
-
-                        Dim reqSizeText As String
-                        If CBool(reqCandidate("bodySizeKnown")) Then
-                            reqSizeText = CStr(reqCandidate("bodySize"))
-                        Else
-                            reqSizeText = "unknown"
-                        End If
-
-                        output.Add "[BODY] REQUEST | id=" & reqIdText & _
-                                   " | method=" & CStr(reqCandidate("method")) & _
-                                   " | mime=" & CStr(reqCandidate("mime")) & _
-                                   " | key=" & CStr(reqCandidate("key")) & _
-                                   " | bodySize=" & reqSizeText & _
-                                   " | sourceChars=" & CStr(reqSourceChars) & _
-                                   " | loggedChars=" & CStr(Len(reqBodyText)) & _
-                                   " | normalized=" & LCase$(CStr(reqWasNormalized)) & _
-                                   " | compacted=" & LCase$(CStr(reqWasCompacted)) & _
-                                   " | truncated=" & LCase$(CStr(reqWasTruncated)) & _
-                                   " | priority=" & CStr(reqCandidate("priority")) & " | at=" & Format$(reqCandidate("at"), "0.00")
-                        output.Add reqBodyText
-                        output.Add "[/BODY]"
-                    Else
-                        Dim reqMissLine As String
-                        reqMissLine = "[BODY-MISS] REQUEST | id=" & reqIdText & _
-                                      " | reason=" & reqMissReason & _
-                                      " | method=" & CStr(reqCandidate("method")) & _
-                                      " | mime=" & CStr(reqCandidate("mime")) & _
-                                      " | key=" & CStr(reqCandidate("key")) & _
-                                      " | priority=" & CStr(reqCandidate("priority")) & " | at=" & Format$(reqCandidate("at"), "0.00")
-                        If Len(reqMissDetail) > 0 Then reqMissLine = reqMissLine & " | detail=" & reqMissDetail
-                        output.Add reqMissLine
-                    End If
-                Next reqCandidate
-            End If
-        End If
+        If m_bodyCaptureRequested Then _
+            AppendCapturedBodies output, "response", m_bodyCollectorId, m_bodyCandidates, _
+                                 m_bodyCaptureActive, m_bodyCaptureUnavailableReason
+        If m_requestBodyCaptureRequested Then _
+            AppendCapturedBodies output, "request", m_requestBodyCollectorId, m_requestBodyCandidates, _
+                                 m_requestBodyCaptureActive, m_requestBodyCaptureUnavailableReason
     End If
 
-    If Not m_bodySkipSummary Is Nothing Then
-        Dim summaryKey As Variant
-        Dim summary As Dictionary
-        For Each summaryKey In m_bodySkipSummary.keys
-            Set summary = m_bodySkipSummary(summaryKey)
-            output.Add "[BODY-SKIP] reason=" & CStr(summary("reason")) & _
-                       " | count=" & CStr(summary("count")) & _
-                       " | firstId=" & ShortId(CStr(summary("firstId"))) & _
-                       " | method=" & CStr(summary("method")) & _
-                       " | mime=" & CStr(summary("mime")) & _
-                       " | key=" & CStr(summary("key"))
-        Next summaryKey
-    End If
-
-    If Not m_requestBodySkipSummary Is Nothing Then
-        Dim reqSummaryKey As Variant
-        For Each reqSummaryKey In m_requestBodySkipSummary.keys
-            Dim reqSummary As Dictionary
-            Set reqSummary = m_requestBodySkipSummary(CStr(reqSummaryKey))
-            output.Add "[BODY-SKIP] REQUEST | reason=" & CStr(reqSummary("reason")) & _
-                       " | count=" & CStr(reqSummary("count")) & _
-                       " | firstId=" & ShortId(CStr(reqSummary("firstId"))) & _
-                       " | method=" & CStr(reqSummary("method")) & _
-                       " | mime=" & CStr(reqSummary("mime")) & _
-                       " | key=" & CStr(reqSummary("key"))
-        Next reqSummaryKey
-    End If
-
+    AppendBodySkipOutput output, m_bodySkipSummary, False
+    AppendBodySkipOutput output, m_requestBodySkipSummary, True
     AppendBodyStoreStats output
-
 End Function
 
 Public Sub StartDiscoveryLog(Optional ByVal excludeImagesAndCss As Boolean = True, _
@@ -11375,6 +11130,16 @@ Public Sub StopAndSaveDiscoveryLog(Optional ByVal filePath As String = ".\discov
         stm.writeText "LEGEND | leading [t] = when the recorder/wrapper processed or observed the line (VBA poll-based, ~100ms granularity; do not over-trust sub-100ms gaps). Event-derived lines ([REQ]/[RES]/[ERR]/[BLOCK]/[NAV]/console and net [SPA-SIGNAL-HIT]) also carry at=<sec>s = socket arrival time; [t] can lag at= by seconds when events queued faster than the recorder dispatched them (event bursts such as SPA boot, or long commands such as native key input). Order by [t]; use at= for event timing. minStableMs/maxTimeoutMs above are DEFAULTS; per-action effective values appear on each [SPA-WAIT-BEGIN]." & vbCrLf
         stm.writeText "LEGEND | [SPA-SIGNAL-ARM/HIT]=completion-signal gate (type=dom|net|vis; Arm*Signal APIs). A HIT opens the gate and resets the consensus stability window. dom/vis quietAtHit is measured on the poll that detects the hit (~100ms). net HITs are event-triggered between polls, so quietAtHit=unknown; lastPolledQuietMs/sampleAgeMs are diagnostic samples only and MUST NOT be treated as quiet at the network event. [SPA-NET-TO-CONTENT] is the earliest content mutation at/after the armed net response's completion lower bound. A response completes within [lo, hi]: lo = request timings responseEnd (header receipt for streamed bodies), hi = event arrival mapped to the page clock. relation=AFTER (mutation after hi) or INDETERMINATE (inside the interval; order not determinable); delayMs=min..max is completion-to-mutation delay, widthMs=hi-lo; observedMs is only HIT-to-poll observation delay; owner is not asserted. Gated waits carry signal=<armed types> on BEGIN and hit|miss on END." & vbCrLf
         stm.writeText "LEGEND | A net arm rejects responses whose socket arrival predates ARM ([SPA-SIGNAL-STALE-SKIP]) and ignores OPTIONS by default ([SPA-SIGNAL-METHOD-SKIP]); requestMethod can restrict to a specific method. These checks do not prove a post-arm response was caused by the intended action." & vbCrLf
+        Dim visiblePickLine As Variant, visiblePickTag As Long
+        For Each visiblePickLine In m_recorderLogs
+            visiblePickTag = InStr(1, CStr(visiblePickLine), "] ", vbBinaryCompare)
+            If visiblePickTag > 0 Then
+                If Mid$(CStr(visiblePickLine), visiblePickTag + 2, Len("[LOCATE-PREFER-VISIBLE] ")) = "[LOCATE-PREFER-VISIBLE] " Then
+                    stm.writeText "LEGEND | [LOCATE-PREFER-VISIBLE] = interactive element lookup found multiple candidates. matched=total candidates; checked=number submitted to the visibility check (up to 50, which may stop at the first eligible node); chose=1-based index in the original match order. chose=2 is a normal choice, not an error. Preference considers layout, visibility and inert ancestors, not clickability or overlay coverage; with no eligible node, lookup falls back to the first match (a shadow pick may log chose=1 in that case). Narrow the XPath if multiple matches are unintended." & vbCrLf
+                    Exit For
+                End If
+            End If
+        Next visiblePickLine
         stm.writeText "LEGEND | UseTrustedClick=True: [TRUSTED-HITTEST] hit=0 reason=zero-box means the target had no layout box. [TRUSTED-HITTEST-WAIT] shows the bounded re-test (outcome=laid-out: trusted click sent; timeout: node-addressed synthetic fallback follows; changed: the new miss reason, e.g. covered, is handled as usual)." & vbCrLf
         stm.writeText "LEGEND | [TRUSTED-FRAME-HITTEST] reports ancestor depth and elapsed time for the cross-context hit-test; outcome=blocked is a confirmed miss, outcome=indeterminate must not trigger synthetic fallback. Protocol/transport errors propagate; no URL/index approximation is used." & vbCrLf
         stm.writeText "LEGEND | A net arm rejects responses from another or empty browsing context ([SPA-SIGNAL-CTX-MISS]); ArmNetworkSignal allowContextless:=True additionally accepts empty-context (e.g. Web Worker) responses, logged as ctx=(empty) | contextlessOptIn=true | attribution=unverified because such a HIT cannot be tied to the owner tab." & vbCrLf
@@ -13597,7 +13362,7 @@ Private Sub TrackSpaProbeUnhealthy(ByVal probe As Dictionary, _
     End If
 
     If forceLog Or StrComp(previousSignature, summary, vbBinaryCompare) <> 0 Then
-        LogProbeDiagnosticLine "[SPA-PROBE-UNHEALTHY] " & summary & _
+        LogDiagnosticLine "[SPA-PROBE-UNHEALTHY] " & summary & _
                                " | ctx=" & targetCtx & _
                                IIf(forceLog, " | final=true", "")
         ctx("lastProbeHealthSignature") = summary
@@ -13981,7 +13746,7 @@ Private Sub LogInvalidProbeSelectors(ByVal probe As Dictionary, ByVal contextId 
                 Dim safeText As String
                 safeText = Replace(Replace(selectorText, vbCr, " "), vbLf, " ")
                 If Len(safeText) > 200 Then safeText = Left$(safeText, 197) & "..."
-                LogProbeDiagnosticLine "[SPA-FILTER-INVALID] selector=" & safeText & _
+                LogDiagnosticLine "[SPA-FILTER-INVALID] selector=" & safeText & _
                                        " | ctx=" & contextId
             End If
         End If
@@ -13999,6 +13764,95 @@ End Sub
 ' compose with AND, and the first following SPA-idle wait consumes them on any outcome.
 ' Do not insert another synchronizing call between Arm* and the intended action.
 
+' Shared locator validation/serialization for the two element-based SPA arms.
+Private Function BuildElementSignalArmJs(ByVal signalXPath As Variant, ByVal searchShadow As Boolean, _
+                                         ByVal callerName As String, ByVal probeMethod As String, _
+                                         ByRef locatorDesc As String, _
+                                         Optional ByVal argumentSuffix As String = "") As String
+    Dim locatorArg As String, xpathText As String
+    If searchShadow Then
+        locatorArg = BuildShadowXPathJson(signalXPath, callerName)
+        locatorDesc = "shadowXPath=" & locatorArg
+    Else
+        xpathText = CStr(signalXPath)
+        If Len(Trim$(xpathText)) = 0 Then
+            Err.Raise ERR_ACTION_FAILED, "BiDi:" & callerName, "signalXPath is empty."
+        End If
+        locatorDesc = "xpath=" & xpathText
+        locatorArg = JsStringLiteral(xpathText)
+    End If
+    BuildElementSignalArmJs = "var p=window.__vbaIdleProbe;if(!p||!p." & probeMethod & _
+                              ")return -9;return p." & probeMethod & "(" & locatorArg & argumentSuffix & ");"
+End Function
+
+Private Sub ArmElementSignalCore(ByVal signalXPath As Variant, ByVal contextId As String, _
+                                 ByVal searchShadow As Boolean, ByVal requireUnlocker As Boolean, _
+                                 ByVal isContent As Boolean, _
+                                 Optional ByVal includeAttributes As Boolean = False)
+    Dim methodName As String, signalType As String, probeMethod As String
+    Dim argumentSuffix As String, logSuffix As String
+    If isContent Then
+        methodName = "ArmContentSignal": signalType = "dom"
+        probeMethod = IIf(searchShadow, "armShadowDomSignal", "armDomSignal")
+        argumentSuffix = "," & LCase$(CStr(includeAttributes))
+        logSuffix = " | attributes=" & LCase$(CStr(includeAttributes))
+    Else
+        methodName = "ArmVisibilitySignal": signalType = "vis"
+        probeMethod = IIf(searchShadow, "armShadowVisSignal", "armVisSignal")
+    End If
+
+    Call SelectElementLocatorKind(searchShadow, requireUnlocker, methodName, signalXPath)
+
+    Dim js As String, locatorDesc As String
+    js = BuildElementSignalArmJs(signalXPath, searchShadow, methodName, _
+                                probeMethod, locatorDesc, argumentSuffix)
+    Dim targetCtx As String
+    targetCtx = ResolveSignalContextForArm(contextId, methodName)
+    Dim rc As Long: rc = InvokeProbeArm(js, targetCtx)
+
+    Select Case rc
+        Case 0
+            ClaimSignalOwner targetCtx
+            If isContent Then
+                If m_sigDomArmed Then LogSignalLine "[SPA-SIGNAL-ARM] type=dom | overwrite=true (previous dom arm replaced)"
+                m_sigDomArmed = True: m_sigDomSeen = False
+            Else
+                If m_sigVisArmed Then LogSignalLine "[SPA-SIGNAL-ARM] type=vis | overwrite=true (previous vis arm replaced)"
+                m_sigVisArmed = True: m_sigVisSeen = False
+            End If
+            m_sigLostWarned = False
+            LogSignalLine "[SPA-SIGNAL-ARM] type=" & signalType & " | " & locatorDesc & logSuffix & " | ctx=" & targetCtx
+        Case -2
+            LogSignalLine "[SPA-SIGNAL-ARM-FAIL] type=" & signalType & " | reason=invalid-xpath | " & locatorDesc
+            Err.Raise ERR_ACTION_FAILED, "BiDi:" & methodName, _
+                methodName & ": invalid XPath expression: " & locatorDesc
+        Case Else
+            ' Content requires an existing target; visibility requires one not yet visible.
+            ' Other return codes retain the original probe-unavailable classification.
+            If isContent And rc = -1 Then
+                LogSignalLine "[SPA-SIGNAL-ARM-FAIL] type=dom | reason=not-found | " & locatorDesc
+                Err.Raise ERR_ACTION_FAILED, "BiDi:" & methodName, _
+                    "ArmContentSignal: target element not found at arm time: " & locatorDesc & vbCrLf & _
+                    "This method watches an EXISTING element for rewrites. To wait for an element " & _
+                    "that appears only after the action, use ArmVisibilitySignal instead."
+            ElseIf Not isContent And rc = -3 Then
+                LogSignalLine "[SPA-SIGNAL-ARM-FAIL] type=vis | reason=already-visible | " & locatorDesc
+                Err.Raise ERR_ACTION_FAILED, "BiDi:" & methodName, _
+                    "ArmVisibilitySignal: target is ALREADY visible at arm time: " & locatorDesc & vbCrLf & _
+                    "Waiting for the appearance of something already visible is meaningless and " & _
+                    "would open the gate instantly. To wait for this element's content to be " & _
+                    "REWRITTEN, use ArmContentSignal instead."
+            ElseIf Not isContent And rc = -4 Then
+                LogSignalLine "[SPA-SIGNAL-ARM-FAIL] type=vis | reason=non-element-xpath | " & locatorDesc
+                Err.Raise ERR_ACTION_FAILED, "BiDi:" & methodName, _
+                    "ArmVisibilitySignal: XPath must identify an element, not a text, attribute or other non-element node: " & locatorDesc
+            End If
+            LogSignalLine "[SPA-SIGNAL-ARM-FAIL] type=" & signalType & " | reason=probe-unavailable | " & locatorDesc
+            Err.Raise ERR_ACTION_FAILED, "BiDi:" & methodName, _
+                methodName & ": SPA probe unavailable in the target context (rc=" & rc & ")."
+    End Select
+End Sub
+
 ' ArmContentSignal requires an existing valid target. By default only childList and
 ' characterData count; attribute churn is opt-in.
 Public Sub ArmContentSignal(ByVal signalXPath As Variant, _
@@ -14006,60 +13860,7 @@ Public Sub ArmContentSignal(ByVal signalXPath As Variant, _
                             Optional ByVal contextId As String = "", _
                             Optional ByVal searchShadow As Boolean = False, _
                             Optional ByVal requireUnlocker As Boolean = False)
-    Const METHOD_NAME As String = "ArmContentSignal"
-    Call SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, signalXPath)
-
-    Dim js As String
-    Dim locatorDesc As String
-    Dim sigTarget As String
-    If searchShadow Then
-        ' Observes the resolved element and every ShadowRoot inside it (probe obsDeep).
-        Dim pathJson As String
-        pathJson = BuildShadowXPathJson(signalXPath, METHOD_NAME)
-        locatorDesc = "shadowXPath=" & pathJson
-        sigTarget = "ShadowXPath=" & pathJson
-        js = "var p=window.__vbaIdleProbe;if(!p||!p.armShadowDomSignal)return -9;" & _
-             "return p.armShadowDomSignal(" & pathJson & "," & _
-             LCase$(CStr(includeAttributes)) & ");"
-    Else
-        sigTarget = CStr(signalXPath)
-        If Len(Trim$(sigTarget)) = 0 Then
-            Err.Raise ERR_ACTION_FAILED, "BiDi:" & METHOD_NAME, "signalXPath is empty."
-        End If
-        locatorDesc = "xpath=" & sigTarget
-        js = "var p=window.__vbaIdleProbe;if(!p||!p.armDomSignal)return -9;" & _
-             "return p.armDomSignal(" & JsStringLiteral(sigTarget) & "," & _
-             LCase$(CStr(includeAttributes)) & ");"
-    End If
-
-    Dim targetCtx As String
-    targetCtx = ResolveSignalContextForArm(contextId, METHOD_NAME)
-
-    Dim rc As Long: rc = InvokeProbeArm(js, targetCtx)
-
-    Select Case rc
-        Case 0
-            ClaimSignalOwner targetCtx
-            If m_sigDomArmed Then LogSignalLine "[SPA-SIGNAL-ARM] type=dom | overwrite=true (previous dom arm replaced)"
-            m_sigDomArmed = True: m_sigDomSeen = False: m_sigDomXPath = sigTarget
-            m_sigLostWarned = False
-            LogSignalLine "[SPA-SIGNAL-ARM] type=dom | " & locatorDesc & _
-                          " | attributes=" & LCase$(CStr(includeAttributes)) & " | ctx=" & targetCtx
-        Case -1
-            LogSignalLine "[SPA-SIGNAL-ARM-FAIL] type=dom | reason=not-found | " & locatorDesc
-            Err.Raise ERR_ACTION_FAILED, "BiDi:" & METHOD_NAME, _
-                "ArmContentSignal: target element not found at arm time: " & locatorDesc & vbCrLf & _
-                "This method watches an EXISTING element for rewrites. To wait for an element " & _
-                "that appears only after the action, use ArmVisibilitySignal instead."
-        Case -2
-            LogSignalLine "[SPA-SIGNAL-ARM-FAIL] type=dom | reason=invalid-xpath | " & locatorDesc
-            Err.Raise ERR_ACTION_FAILED, "BiDi:" & METHOD_NAME, _
-                "ArmContentSignal: invalid XPath expression: " & locatorDesc
-        Case Else
-            LogSignalLine "[SPA-SIGNAL-ARM-FAIL] type=dom | reason=probe-unavailable | " & locatorDesc
-            Err.Raise ERR_ACTION_FAILED, "BiDi:" & METHOD_NAME, _
-                "ArmContentSignal: SPA probe unavailable in the target context (rc=" & rc & ")."
-    End Select
+    ArmElementSignalCore signalXPath, contextId, searchShadow, requireUnlocker, True, includeAttributes
 End Sub
 
 ' ArmNetworkSignal uses the shared URL-pattern syntax and matches before ignore filters.
@@ -14102,58 +13903,7 @@ Public Sub ArmVisibilitySignal(ByVal signalXPath As Variant, _
                                Optional ByVal contextId As String = "", _
                                Optional ByVal searchShadow As Boolean = False, _
                                Optional ByVal requireUnlocker As Boolean = False)
-    Const METHOD_NAME As String = "ArmVisibilitySignal"
-    Call SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, signalXPath)
-
-    Dim js As String
-    Dim locatorDesc As String
-    Dim sigTarget As String
-    If searchShadow Then
-        ' Re-resolved through every ShadowRoot on each poll until the first latch (opt-in cost).
-        Dim pathJson As String
-        pathJson = BuildShadowXPathJson(signalXPath, METHOD_NAME)
-        locatorDesc = "shadowXPath=" & pathJson
-        sigTarget = "ShadowXPath=" & pathJson
-        js = "var p=window.__vbaIdleProbe;if(!p||!p.armShadowVisSignal)return -9;" & _
-             "return p.armShadowVisSignal(" & pathJson & ");"
-    Else
-        sigTarget = CStr(signalXPath)
-        If Len(Trim$(sigTarget)) = 0 Then
-            Err.Raise ERR_ACTION_FAILED, "BiDi:" & METHOD_NAME, "signalXPath is empty."
-        End If
-        locatorDesc = "xpath=" & sigTarget
-        js = "var p=window.__vbaIdleProbe;if(!p||!p.armVisSignal)return -9;" & _
-             "return p.armVisSignal(" & JsStringLiteral(sigTarget) & ");"
-    End If
-
-    Dim targetCtx As String
-    targetCtx = ResolveSignalContextForArm(contextId, METHOD_NAME)
-
-    Dim rc As Long: rc = InvokeProbeArm(js, targetCtx)
-
-    Select Case rc
-        Case 0
-            ClaimSignalOwner targetCtx
-            If m_sigVisArmed Then LogSignalLine "[SPA-SIGNAL-ARM] type=vis | overwrite=true (previous vis arm replaced)"
-            m_sigVisArmed = True: m_sigVisSeen = False: m_sigVisXPath = sigTarget
-            m_sigLostWarned = False
-            LogSignalLine "[SPA-SIGNAL-ARM] type=vis | " & locatorDesc & " | ctx=" & targetCtx
-        Case -3
-            LogSignalLine "[SPA-SIGNAL-ARM-FAIL] type=vis | reason=already-visible | " & locatorDesc
-            Err.Raise ERR_ACTION_FAILED, "BiDi:" & METHOD_NAME, _
-                "ArmVisibilitySignal: target is ALREADY visible at arm time: " & locatorDesc & vbCrLf & _
-                "Waiting for the appearance of something already visible is meaningless and " & _
-                "would open the gate instantly. To wait for this element's content to be " & _
-                "REWRITTEN, use ArmContentSignal instead."
-        Case -2
-            LogSignalLine "[SPA-SIGNAL-ARM-FAIL] type=vis | reason=invalid-xpath | " & locatorDesc
-            Err.Raise ERR_ACTION_FAILED, "BiDi:" & METHOD_NAME, _
-                "ArmVisibilitySignal: invalid XPath expression: " & locatorDesc
-        Case Else
-            LogSignalLine "[SPA-SIGNAL-ARM-FAIL] type=vis | reason=probe-unavailable | " & locatorDesc
-            Err.Raise ERR_ACTION_FAILED, "BiDi:" & METHOD_NAME, _
-                "ArmVisibilitySignal: SPA probe unavailable in the target context (rc=" & rc & ")."
-    End Select
+    ArmElementSignalCore signalXPath, contextId, searchShadow, requireUnlocker, False
 End Sub
 
 ' DisarmSignal is abnormal-flow cleanup; normal arms are consumed automatically by the
@@ -14180,11 +13930,7 @@ Public Sub DisarmSignal(Optional ByVal contextId As String = "")
     ResetSignalState
 
     ' Browser-side disarm is best-effort because a dead context already lost its observer.
-    On Error Resume Next
-    Call CallScript("var p=window.__vbaIdleProbe;if(p&&p.disarmSignal)p.disarmSignal();return 0;", _
-                    Nothing, ownerCtx, False, False, 5000, _
-                    Silent:=True, allowAmbiguousRetry:=True)
-    On Error GoTo 0
+    DisarmBrowserSignalBestEffort ownerCtx
 
     If wasArmed Then LogSignalLine "[SPA-SIGNAL-DISARM] scope=all | by=user | ctx=" & ownerCtx
 End Sub
@@ -14199,6 +13945,10 @@ Private Sub ConsumeSignalArms(Optional ByVal contextId As String = "")
 
     ResetSignalState
 
+    DisarmBrowserSignalBestEffort ownerCtx
+End Sub
+
+Private Sub DisarmBrowserSignalBestEffort(ByVal ownerCtx As String)
     On Error Resume Next
     Call CallScript("var p=window.__vbaIdleProbe;if(p&&p.disarmSignal)p.disarmSignal();return 0;", _
                     Nothing, ownerCtx, False, False, 5000, _
@@ -14321,12 +14071,12 @@ Private Sub EndSignalCarryoverDiagnostic(ByVal actionName As String, _
 End Sub
 
 Private Sub ResetSignalState()
-    m_sigDomArmed = False: m_sigDomSeen = False: m_sigDomXPath = ""
+    m_sigDomArmed = False: m_sigDomSeen = False
     m_sigNetArmed = False: m_sigNetSeen = False: m_sigNetPattern = ""
     m_sigNetArmMs = 0#: m_sigNetExpectedMethod = ""
     m_sigNetStaleWarned = False: m_sigNetMethodWarned = False
     m_sigNetHitMs = 0#: m_sigNetHitKey = "": m_sigNetContentObserved = False: m_sigNetLoEpochMs = 0#: m_sigNetHiEpochMs = 0#
-    m_sigVisArmed = False: m_sigVisSeen = False: m_sigVisXPath = ""
+    m_sigVisArmed = False: m_sigVisSeen = False
     m_signalOwnerContextId = ""
     m_sigLostWarned = False
     m_sigNetContextMissWarned = False
@@ -14488,7 +14238,7 @@ Private Sub LogSignalLine(ByVal line As String, _
     If m_debugMode Then Debug.Print "BiDi Signal: " & line
 End Sub
 
-Private Sub LogProbeDiagnosticLine(ByVal line As String)
+Private Sub LogDiagnosticLine(ByVal line As String)
     If m_isRecording Then
         Dim relTime As String
         relTime = Format((socket_.nowMs() / 1000) - m_recorderStartTime, "0.00") & "s"
@@ -14497,15 +14247,6 @@ Private Sub LogProbeDiagnosticLine(ByVal line As String)
     If m_debugMode Then Debug.Print "BiDi: " & line
 End Sub
 
-' Action advisories share the recorder/developer-trace path but do not alter action success.
-Private Sub LogActionDiagnosticLine(ByVal line As String)
-    If m_isRecording Then
-        Dim relTime As String
-        relTime = Format((socket_.nowMs() / 1000) - m_recorderStartTime, "0.00") & "s"
-        PushTimelineLine "[" & relTime & "] " & line
-    End If
-    If m_debugMode Then Debug.Print "BiDi: " & line
-End Sub
 
 ' Called only after lazy_scroll returned False. The secondary read is best-effort and cannot
 ' change the completed action outcome. The browser-side diagnostic object is reset on each run.
@@ -14542,7 +14283,7 @@ Private Sub LogLazyScrollUnstableBestEffort(ByVal contextId As String, _
     Err.Clear
     On Error GoTo 0
 
-    LogActionDiagnosticLine line
+    LogDiagnosticLine line
 End Sub
 
 Private Function JsStringLiteral(ByVal s As String) As String
@@ -15400,6 +15141,35 @@ Private Function ValueInputJs() As String
     ValueInputJs = js
 End Function
 
+' Common input preflight. Bulk requires a stable editable target (3 samples, 20ms);
+' key mode keeps its existing 2-sample/15ms rule and original-element timeout behavior.
+' isTextTarget remains available to the per-character focus tracking in key mode.
+Private Function InputPreparationJs(ByVal keyMode As Boolean) As String
+    Dim js As String, predicateTail As String, eligible As String
+    Dim samples As String, intervalMs As String
+    js = "try{let e=arguments[0],v=arguments[1];const da=()=>{let a=document.activeElement;while(a&&a.shadowRoot&&a.shadowRoot.activeElement){a=a.shadowRoot.activeElement;}return a;};"
+    If keyMode Then
+        predicateTail = "&&typeof a.selectionStart==='number'"
+        eligible = "(isTextTarget(a)||(a===e&&a.tagName==='INPUT'))&&!a.disabled&&!a.readOnly"
+        samples = "2": intervalMs = "15"
+    Else
+        predicateTail = "&&!a.disabled&&!a.readOnly"
+        eligible = "isTextTarget(a)||(a===e&&a.tagName==='INPUT'&&!a.disabled&&!a.readOnly)"
+        samples = "3": intervalMs = "20"
+    End If
+    js = js & "const isTextTarget=(a)=>!!(a&&a.isConnected" & predicateTail & "&&(a.tagName==='TEXTAREA'||(a.tagName==='INPUT'&&/^(text|search|url|tel)?$/.test(a.type||''))));"
+    js = js & "if(!e||!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');e.scrollIntoView({block:'center',inline:'center'});if(!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');if(e.matches(':disabled'))throw new Error('INPUT_NOT_EDITABLE');e.click();e.focus();"
+    If keyMode Then js = js & "if(!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');"
+    js = js & "let target=null,prev=null,stable=0;for(let t=performance.now();performance.now()-t<3000;){hb();let a=da();"
+    js = js & "if(" & eligible & "){if(a===prev){stable++;}else{prev=a;stable=1;}if(stable>=" & samples & "){target=a;break;}}else{prev=null;stable=0;}await new Promise(r=>setTimeout(r," & intervalMs & "));}"
+    If keyMode Then
+        js = js & "if(target)e=target;if(!e||!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');if(e.disabled||e.readOnly)throw new Error('INPUT_NOT_EDITABLE');"
+    Else
+        js = js & "if(!target)throw new Error('ACTIVE_INPUT_NOT_STABLE');if(!target.isConnected)throw new Error('STALE_ACTIVE_INPUT');"
+    End If
+    InputPreparationJs = js
+End Function
+
 Private Function GetActionJs(ByVal actionType As String) As String
     Dim js As String: js = ""
     
@@ -15418,19 +15188,7 @@ Private Function GetActionJs(ByVal actionType As String) As String
             js = js & "return true; } catch(err) { throw err; }"
                  
         Case "input"
-            js = js & "try{let e=arguments[0],v=arguments[1];"
-            js = js & "const da=()=>{let a=document.activeElement;while(a&&a.shadowRoot&&a.shadowRoot.activeElement){a=a.shadowRoot.activeElement;}return a;};"
-            ' Text-like input types that support the selection API (search included).
-            js = js & "const isTextTarget=(a)=>!!(a&&a.isConnected&&!a.disabled&&!a.readOnly&&(a.tagName==='TEXTAREA'||(a.tagName==='INPUT'&&/^(text|search|url|tel)?$/.test(a.type||''))));"
-            js = js & "if(!e||!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');"
-            js = js & "e.scrollIntoView({block:'center',inline:'center'});if(!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');"
-            js = js & "if(e.matches(':disabled'))throw new Error('INPUT_NOT_EDITABLE');e.click();e.focus();"
-            js = js & "let target=null,prev=null,stable=0;"
-            js = js & "for(let t=performance.now();performance.now()-t<3000;){hb();let a=da();"
-            js = js & "if(isTextTarget(a)||(a===e&&a.tagName==='INPUT'&&!a.disabled&&!a.readOnly)){if(a===prev){stable++;}else{prev=a;stable=1;}if(stable>=3){target=a;break;}}else{prev=null;stable=0;}"
-            js = js & "await new Promise(r=>setTimeout(r,20));}"
-            js = js & "if(!target)throw new Error('ACTIVE_INPUT_NOT_STABLE');"
-            js = js & "if(!target.isConnected)throw new Error('STALE_ACTIVE_INPUT');"
+            js = js & InputPreparationJs(False)
             js = js & ValueInputJs() & "if(await setValueType(target,v))return true;"
             js = js & "target.focus();if(target.select)target.select();"
             js = js & rp
@@ -15453,18 +15211,10 @@ Private Function GetActionJs(ByVal actionType As String) As String
             js = js & "s.dispatchEvent(new Event('input',{bubbles:true})); s.dispatchEvent(new Event('change',{bubbles:true})); s.blur(); return true;} catch(err){throw err;}"
 
         Case "visibility_check"
-            js = js & "const e=arguments[0]; if(!e||!e.isConnected)return false; const s=window.getComputedStyle(e),r=e.getBoundingClientRect(); "
-            js = js & "return(s.display!=='none'&&s.visibility!=='hidden'&&parseFloat(s.opacity||'1')>0&&(r.width>0||r.height>0||e.getClientRects().length>0));"
+            js = js & "return (" & VisualVisibilityPredicateJs() & ")(arguments[0]);"
    
         Case "input_keys"
-
-            js = js & "try{let e=arguments[0],v=arguments[1];const da=()=>{let a=document.activeElement;while(a&&a.shadowRoot&&a.shadowRoot.activeElement){a=a.shadowRoot.activeElement;}return a;};"
-            ' Text-like input types that support the selection API (search included).
-            js = js & "const isTextTarget=(a)=>!!(a&&a.isConnected&&typeof a.selectionStart==='number'&&(a.tagName==='TEXTAREA'||(a.tagName==='INPUT'&&/^(text|search|url|tel)?$/.test(a.type||''))));"
-            js = js & "if(!e||!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');e.scrollIntoView({block:'center',inline:'center'});if(!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');if(e.matches(':disabled'))throw new Error('INPUT_NOT_EDITABLE');e.click();e.focus();"
-            js = js & "if(!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');let prev=null,stb=0;for(let t=performance.now();performance.now()-t<3000;){hb();let a=da();"
-            js = js & "if((isTextTarget(a)||(a===e&&a.tagName==='INPUT'))&&!a.disabled&&!a.readOnly){if(a===prev){stb++;if(stb>=2){e=a;break;}}else{prev=a;stb=1;}}else{prev=null;stb=0;}await new Promise(r=>setTimeout(r,15));}"
-            js = js & "if(!e||!e.isConnected)throw new Error('STALE_ELEMENT_PRE_INPUT');if(e.disabled||e.readOnly)throw new Error('INPUT_NOT_EDITABLE');"
+            js = js & InputPreparationJs(True)
             js = js & ValueInputJs() & "if(await setValueType(e,v))return true;"
             js = js & "(e.select?e.select():document.execCommand('selectAll'));await new Promise(r=>setTimeout(r,80));document.execCommand('delete');await new Promise(r=>setTimeout(r,80));"
             js = js & "if(!e.isConnected)throw new Error('INPUT_TARGET_CHANGED_DURING_KEYS');if(e.value){if(e.select)e.select();document.execCommand('forwardDelete');await new Promise(r=>setTimeout(r,80));}if(!e.isConnected)throw new Error('INPUT_TARGET_CHANGED_DURING_KEYS');"
@@ -15755,7 +15505,7 @@ Private Function GetProbeJs(ByVal probeType As String) As String
             js = js & "p.invalidSelectors=new Set();"
             js = js & "if(p.sigCount===undefined){p.sigCount=0;p.sigArmed=false;p.sigObs=null;p.visArmed=false;p.visSeen=false;p.visXPath='';p.visKind='';p.visPath=null}"
             js = js & "var gX=function(e){if(!e||e.nodeType!==1)return '';var s=[];while(e&&e.nodeType===1){if(e.id){s.unshift('//*[@id=\''+e.id+'\']');return s.join('/')}var i=1,b=e.previousSibling;while(b){if(b.nodeType===1&&b.tagName===e.tagName)i++;b=b.previousSibling}s.unshift(e.tagName.toLowerCase()+'['+i+']');e=e.parentNode}return '/'+s.join('/')};"
-            js = js & "p.vChk=function(e){if(!e||!e.isConnected)return false;var s=window.getComputedStyle(e),r=e.getBoundingClientRect();return(s.display!=='none'&&s.visibility!=='hidden'&&parseFloat(s.opacity||'1')>0&&(r.width>0||r.height>0||e.getClientRects().length>0))};"
+            js = js & "p.vChk=" & VisualVisibilityPredicateJs() & ";"
             ' Shadow arms: same per-root XPath matcher as the Shadow element resolver.
             js = js & "p.shadowResolve=function(a){if(!Array.isArray(a)||a.length===0)return null;var ev=function(x,c){var n=document.evaluate(x,c,null,9,null).singleNodeValue;return n&&n.nodeType===1?n:null};var m=function(r,x){if(r.nodeType===9)return ev(x,r);if(r.nodeType===11){var f=r.firstChild;return f?ev('..'+x,f):null}return ev('.'+x,r)};var fd=function(r,x){var n=m(r,x);if(n)return n;var z=r.querySelectorAll('*');for(var j=0;j<z.length;j++){var c=z[j];if(c.shadowRoot){n=fd(c.shadowRoot,x);if(n)return n}}return null};var e=document;for(var i=0;i<a.length;i++){e=fd(e.shadowRoot||e,String(a[i]));if(!e)return null}return e};"
             js = js & "p.armDomSignal=function(x,a){var n;try{n=document.evaluate(x,document,null,9,null).singleNodeValue}catch(e){return -2}if(!n)return -1;if(p.sigObs){try{p.sigObs.disconnect()}catch(e){}}p.sigRescan=null;p.sigCount=0;p.sigArmed=true;p.sigObs=new MutationObserver(function(ms){p.sigCount+=ms.length});p.sigObs.observe(n,{childList:true,characterData:true,subtree:true,attributes:!!a});return 0};"
@@ -15763,7 +15513,7 @@ Private Function GetProbeJs(ByVal probeType As String) As String
             ' the target subtree on each batch so roots of newly inserted hosts are added.
             js = js & "p.obsDeep=function(n,o){var seen=new WeakSet();var sc=function(r){if(!r)return;if(!seen.has(r)){seen.add(r);try{p.sigObs.observe(r,o)}catch(e){}}if(r.shadowRoot)sc(r.shadowRoot);var z=r.querySelectorAll?r.querySelectorAll('*'):[];for(var j=0;j<z.length;j++){if(z[j].shadowRoot)sc(z[j].shadowRoot)}};p.sigRescan=function(){sc(n)};sc(n)};"
             js = js & "p.armShadowDomSignal=function(a,b){var n;try{n=p.shadowResolve(a)}catch(e){return -2}if(!n)return -1;if(p.sigObs){try{p.sigObs.disconnect()}catch(e){}}p.sigRescan=null;p.sigCount=0;p.sigArmed=true;p.sigObs=new MutationObserver(function(ms){p.sigCount+=ms.length;if(p.sigRescan)p.sigRescan()});p.obsDeep(n,{childList:true,characterData:true,subtree:true,attributes:!!b});return 0};"
-            js = js & "p.armVisSignal=function(x){var n=null;try{n=document.evaluate(x,document,null,9,null).singleNodeValue}catch(e){return -2}if(n&&p.vChk(n))return -3;p.visKind='xpath';p.visXPath=x;p.visPath=null;p.visArmed=true;p.visSeen=false;return 0};"
+            js = js & "p.armVisSignal=function(x){var n=null;try{n=document.evaluate(x,document,null,9,null).singleNodeValue}catch(e){return -2}if(n&&n.nodeType!==1)return -4;if(n&&p.vChk(n))return -3;p.visKind='xpath';p.visXPath=x;p.visPath=null;p.visArmed=true;p.visSeen=false;return 0};"
             js = js & "p.armShadowVisSignal=function(a){var n=null;try{n=p.shadowResolve(a)}catch(e){return -2}if(n&&p.vChk(n))return -3;p.visKind='shadow';p.visXPath='';p.visPath=a.slice();p.visArmed=true;p.visSeen=false;return 0};"
             js = js & "p.disarmSignal=function(){if(p.sigObs){try{p.sigObs.disconnect()}catch(e){}p.sigObs=null}p.sigRescan=null;p.sigArmed=false;p.sigCount=0;p.visArmed=false;p.visSeen=false;p.visXPath='';p.visKind='';p.visPath=null};"
             js = js & "var uT=()=>{p.lastMutationTs=performance.now()},cR=(e)=>{if(e.slice(0,4)!=='DOM:')return false;var q=e.slice(4).trim(),l=q.toLowerCase();if(!q||l.indexOf('/head[')!==-1||l.indexOf('/title[')!==-1)return false;if(q.indexOf('[@id=')!==-1)return true;return q.split('/').filter(Boolean).length>=3},lg=(e)=>{if(e){var ts=performance.now(),ix=p.changeList.indexOf(e);p.lastMutationTs=ts;if(ix!==-1){p.changeTimes[e]=ts}else if(p.changeList.length<50){p.changeList.push(e);p.changeTimes[e]=ts}else{p.changeDropped=(p.changeDropped||0)+1;if(cR(e)){if(!p.dropRenderFirstTs)p.dropRenderFirstTs=ts;p.dropRenderLastTs=ts}}}};p.touch=uT;p.logChange=lg;"
@@ -16030,25 +15780,6 @@ Private Function ExecuteRealmLocateNodes(ByVal xpath As String, _
     ExecuteRealmLocateNodes = WebJsonConverter.ConvertToJson(shaped)
 End Function
 
-Public Property Let IgnoreSelectors(ByVal cssSelectors As String)
-    If Len(Trim$(cssSelectors)) = 0 Then
-        Err.Raise ERR_ACTION_FAILED, "BiDi:IgnoreSelectors", "cssSelectors is empty."
-    End If
-
-    If m_userIgnoreSelectors Is Nothing Then Set m_userIgnoreSelectors = New Collection
-    m_userIgnoreSelectors.Add cssSelectors
-    BumpIdleFilterRevision
-End Property
-
-Public Property Let IgnoreNetworkPatterns(ByVal urlPattern As String)
-    If Len(Trim$(urlPattern)) = 0 Then
-        Err.Raise ERR_ACTION_FAILED, "BiDi:IgnoreNetworkPatterns", "urlPattern is empty."
-    End If
-
-    If m_userIgnoreNetworkPatterns Is Nothing Then Set m_userIgnoreNetworkPatterns = New Collection
-    m_userIgnoreNetworkPatterns.Add urlPattern
-    BumpIdleFilterRevision
-End Property
 
 Private Function EnsureDictionary(ByVal dic As Dictionary) As Dictionary
     If dic Is Nothing Then
@@ -16357,7 +16088,7 @@ Private Sub BeginProbeInitializationEpisode(ByRef ctx As Dictionary, _
         ctx("probeInitializingActive") = True
         ctx("probeInitializingSinceMs") = currentMs
         ctx("probeInitializationAttempts") = 0
-        LogProbeDiagnosticLine "[SPA-PROBE-INITIALIZING] reason=new-document-or-first-use | ctx=" & targetCtx
+        LogDiagnosticLine "[SPA-PROBE-INITIALIZING] reason=new-document-or-first-use | ctx=" & targetCtx
     End If
 End Sub
 
@@ -16383,7 +16114,7 @@ Private Sub CompleteProbeInitialization(ByRef ctx As Dictionary, _
     ctx("stableWindowStarted") = False
     ctx("lastStableWindowMs") = 0#
 
-    LogProbeDiagnosticLine "[SPA-PROBE-READY] initMs=" & Format(initMs, "0") & _
+    LogDiagnosticLine "[SPA-PROBE-READY] initMs=" & Format(initMs, "0") & _
                            " | attempts=" & CStr(ctx("probeInitializationAttempts")) & _
                            " | ctx=" & targetCtx
 
@@ -16426,7 +16157,7 @@ Private Sub CompleteProbeRecovery(ByRef ctx As Dictionary, _
     ctx("stableWindowStarted") = False
     ctx("lastStableWindowMs") = 0#
 
-    LogProbeDiagnosticLine "[SPA-PROBE-RECOVERED] detectedUnhealthyMs=" & Format(episodeMs, "0") & _
+    LogDiagnosticLine "[SPA-PROBE-RECOVERED] detectedUnhealthyMs=" & Format(episodeMs, "0") & _
                            " | attempts=" & CStr(ctx("probeRecoveryAttempts")) & _
                            " | ctx=" & targetCtx
 
@@ -17538,12 +17269,9 @@ End Function
 ' Bypass CallScript's 30s correlation floor without changing normal browser actions.
 ' The call is addressed to the context's window realm when one is listed
 ' (see TryResolveWindowRealmForContext).
-Private Function TryCallDiscoveryActionInContext(ByVal contextId As String, _
-                                                 ByVal functionDeclaration As String, _
-                                                 ByRef failure As String) As Boolean
-    failure = vbNullString
-    On Error GoTo failed
-
+Private Function ExecuteRawMaintenanceScript(ByVal contextId As String, _
+                                              ByVal functionDeclaration As String) As Object
+    ' Preserve best-effort realm routing. Do not recover or retarget maintenance commands.
     Dim target As New Dictionary
     Dim realmId As String
     If TryResolveWindowRealmForContext(contextId, realmId) Then
@@ -17563,8 +17291,17 @@ Private Function TryCallDiscoveryActionInContext(ByVal contextId As String, _
                              allowRecoveryRetry:=False, _
                              allowContextRetarget:=False, _
                              commandTimeoutMs:=2000)
+    Set ExecuteRawMaintenanceScript = ValidateProtocolResponse(raw, "script.callFunction")
+End Function
+
+Private Function TryCallDiscoveryActionInContext(ByVal contextId As String, _
+                                                 ByVal functionDeclaration As String, _
+                                                 ByRef failure As String) As Boolean
+    failure = vbNullString
+    On Error GoTo failed
+
     Dim parsed As Object
-    Set parsed = ValidateProtocolResponse(raw, "script.callFunction")
+    Set parsed = ExecuteRawMaintenanceScript(contextId, functionDeclaration)
 
     ' Install and rehook return Boolean; a protocol success with false is a failure.
     Dim resultValue As Variant
@@ -17598,27 +17335,8 @@ Private Function TryDisposeUserActionReadSeq(ByVal contextId As String, _
     failure = vbNullString
     On Error GoTo failed
 
-    Dim target As New Dictionary
-    Dim realmId As String
-    If TryResolveWindowRealmForContext(contextId, realmId) Then
-        target.Add "realm", realmId
-    Else
-        target.Add "context", contextId
-    End If
-    Dim params As New Dictionary
-    params.Add "functionDeclaration", DISPOSE_SEQ_JS
-    params.Add "arguments", New Collection
-    params.Add "target", target
-    params.Add "awaitPromise", False
-
-    Dim raw As String
-    raw = ExecuteBiDiCommand("script.callFunction", params, True, _
-                             allowAmbiguousRetry:=True, _
-                             allowRecoveryRetry:=False, _
-                             allowContextRetarget:=False, _
-                             commandTimeoutMs:=2000)
     Dim parsed As Object
-    Set parsed = ValidateProtocolResponse(raw, "script.callFunction")
+    Set parsed = ExecuteRawMaintenanceScript(contextId, DISPOSE_SEQ_JS)
 
     Dim seqValue As Variant
     Assign seqValue, GetPathValue(parsed, "result.result.value")
@@ -18819,23 +18537,6 @@ Private Function GetHudJs(ByVal snippetType As String) As String
     End Select
 End Function
 
-Private Function NextShadowUnlockerGuardGeneration() As Double
-    ' QPC is system-wide and monotonic, so a later wrapper instance naturally supersedes any
-    ' orphaned preload from an earlier instance even after local generation state was lost.
-    Dim candidate As Double
-    candidate = Fix(socket_.nowMs() * 1000#)
-
-    If candidate <= m_lastShadowUnlockerGuardGeneration Then
-        candidate = m_lastShadowUnlockerGuardGeneration + 1#
-    End If
-
-    m_lastShadowUnlockerGuardGeneration = candidate
-    NextShadowUnlockerGuardGeneration = candidate
-End Function
-
-Private Function ShadowUnlockerGenerationLiteral(ByVal generation As Double) As String
-    ShadowUnlockerGenerationLiteral = Format$(generation, "0")
-End Function
 
 Private Function BuildShadowUnlockerPreloadSource(ByVal generation As Double, _
                                                   ByVal enabled As Boolean) As String
@@ -18848,7 +18549,7 @@ Private Function BuildShadowUnlockerPreloadSource(ByVal generation As Double, _
 
     Dim js As String
     js = "function(){const rk=Symbol.for('seleniumvba.bidi.shadow_unlocker.v44')," & _
-         "g=" & ShadowUnlockerGenerationLiteral(generation) & ",en=" & enabledLiteral & ";"
+         "g=" & GuardGenerationLiteral(generation) & ",en=" & enabledLiteral & ";"
     js = js & "const prior=globalThis[rk];if(prior&&Number(prior.g)>=g)return;if(prior)prior.enabled=false;"
     js = js & "if(prior&&prior.wrapper&&prior.original&&Element.prototype.attachShadow===prior.wrapper){" & _
               "try{Element.prototype.attachShadow=prior.original}catch(_){ }}"
@@ -18883,21 +18584,8 @@ Private Function TryAddShadowUnlockerPreload(ByVal generation As Double, _
 
     On Error GoTo failed
 
-    Dim params As New Dictionary
-    params.Add "functionDeclaration", BuildShadowUnlockerPreloadSource(generation, enabled)
-
-    Dim raw As String
-    raw = ExecuteBiDiCommand("script.addPreloadScript", params, True, _
-                             allowAmbiguousRetry:=False, _
-                             allowContextRetarget:=False)
-
-    Dim json As Object
-    Set json = ValidateProtocolResponse(raw, "script.addPreloadScript")
-
-    scriptId = RequirePathString( _
-        json, "result.script", ERR_BIDI_PROTOCOL, _
-        "BiDi:Protocol:script.addPreloadScript", _
-        "Shadow Unlocker preload registration succeeded without returning result.script.")
+    scriptId = AddPreloadScriptCore(BuildShadowUnlockerPreloadSource(generation, enabled), _
+                                    "Shadow Unlocker", False)
 
     TryAddShadowUnlockerPreload = True
     Exit Function
@@ -18917,7 +18605,7 @@ Private Function TryInstallShadowUnlockerSuppressor(ByRef scriptId As String, _
     previousSuppressorId = m_shadowUnlockerSuppressorScriptId
 
     Dim generation As Double
-    generation = NextShadowUnlockerGuardGeneration()
+    generation = NextGuardGeneration(m_lastShadowUnlockerGuardGeneration)
 
     If Not TryAddShadowUnlockerPreload(generation, False, scriptId, _
                                        failureNumber, failureSource, failureDescription) Then
@@ -18938,7 +18626,7 @@ Private Function TryInstallShadowUnlockerSuppressor(ByRef scriptId As String, _
 
     If m_debugMode Then
         Debug.Print "BiDi: Shadow DOM Unlocker containment preload registered (ID: " & _
-                    scriptId & ", generation=" & ShadowUnlockerGenerationLiteral(generation) & ")"
+                    scriptId & ", generation=" & GuardGenerationLiteral(generation) & ")"
     End If
 
     TryInstallShadowUnlockerSuppressor = True
@@ -18967,28 +18655,7 @@ Private Function TryRestoreShadowUnlockerInContext(ByVal contextId As String, _
     failureDescription = vbNullString
     On Error GoTo failed
 
-    Dim target As New Dictionary
-    Dim realmId As String
-    If TryResolveWindowRealmForContext(contextId, realmId) Then
-        target.Add "realm", realmId
-    Else
-        target.Add "context", contextId
-    End If
-
-    Dim args As New Collection
-    Dim params As New Dictionary
-    params.Add "functionDeclaration", BuildShadowUnlockerRuntimeCleanupSource()
-    params.Add "arguments", args
-    params.Add "target", target
-    params.Add "awaitPromise", False
-
-    Dim raw As String
-    raw = ExecuteBiDiCommand("script.callFunction", params, True, _
-                             allowAmbiguousRetry:=True, _
-                             allowRecoveryRetry:=False, _
-                             allowContextRetarget:=False, _
-                             commandTimeoutMs:=2000)
-    Call ValidateProtocolResponse(raw, "script.callFunction")
+    Call ExecuteRawMaintenanceScript(contextId, BuildShadowUnlockerRuntimeCleanupSource())
 
     TryRestoreShadowUnlockerInContext = True
     Exit Function
@@ -19135,7 +18802,7 @@ Public Function ExecuteEnableGlobalShadowUnlocker() As String
     End If
 
     Dim generation As Double
-    generation = NextShadowUnlockerGuardGeneration()
+    generation = NextGuardGeneration(m_lastShadowUnlockerGuardGeneration)
 
     Dim scriptId As String
     Dim addErrNum As Long
@@ -19188,7 +18855,7 @@ Public Function ExecuteEnableGlobalShadowUnlocker() As String
     
     If m_debugMode Then
         Debug.Print "BiDi: Global Shadow DOM Unlocker registered (ID: " & scriptId & _
-                    ", generation=" & ShadowUnlockerGenerationLiteral(generation) & ")"
+                    ", generation=" & GuardGenerationLiteral(generation) & ")"
     End If
 End Function
 
@@ -19608,27 +19275,6 @@ Private Function GetCleanResult(ByVal jsonRaw As String) As Variant
     Else: GetCleanResult = v
     End If
 End Function
-
-' Options are always searched across document and Shadow DOM; searchShadow applies to the trigger.
-Public Sub ExecuteWizSelectDropdown(ByVal triggerXPath As Variant, _
-                                    ByVal optionText As String, _
-                                    Optional ByVal searchTimeoutMs As Long = 10000, _
-                                    Optional ByVal maxTimeoutMs As Long = DEFAULT_IDLE_TIMEOUT_MS, _
-                                    Optional ByVal contextId As String = "", _
-                                    Optional ByVal searchShadow As Boolean = False, _
-                                    Optional ByVal requireUnlocker As Boolean = False)
-    Call SelectElementLocatorKind(searchShadow, requireUnlocker, "ExecuteWizSelectDropdown", triggerXPath)
-    Dim targetCtx As String: targetCtx = ResolveTargetContext(contextId)
-
-    Call Me.ExecuteElementAction( _
-        triggerXPath, ElementActionClick, searchTimeoutMs:=searchTimeoutMs, _
-        waitNetworkIdle:=False, maxTimeoutMs:=maxTimeoutMs, contextId:=targetCtx, _
-        searchShadow:=searchShadow, requireUnlocker:=requireUnlocker)
-
-    Call ExecuteUniqueVisibleRoleOptionClick( _
-        targetCtx, optionText, searchTimeoutMs, True, maxTimeoutMs, _
-        "ExecuteWizSelectDropdown")
-End Sub
 
 Private Function JwChar(ByRef b() As Byte, ByVal n As Long, ByVal c As Long) As Long
     If c < 1 Or c > n Then
