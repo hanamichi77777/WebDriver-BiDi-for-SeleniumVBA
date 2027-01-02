@@ -1,9 +1,9 @@
-# WebDriver BiDi for SeleniumVBA v9.0
+# WebDriver BiDi for SeleniumVBA v9.1
 ![WebDriver BiDi for SeleniumVBA](image/pr_image.jpg)
 
 This project is a WebDriver BiDi extension for **[SeleniumVBA](https://github.com/GCuser99/SeleniumVBA)** by @GCuser99. It does not replace SeleniumVBA, Playwright, Puppeteer, or Selenium; it adds WebDriver BiDi capabilities to SeleniumVBA, especially for third-party SPA sites that offer no explicit completion signal.
 
-On modern SPAs (React, Vue.js, enterprise web applications), "request completed" does not always mean "page is ready." The wrapper observes network activity, Fetch/XHR, DOM mutations, and quiet windows to infer when the page is stable enough for the next step. Because it is meant to be used together with classic SeleniumVBA methods, the BiDi API is kept small.
+On modern SPAs (React, Vue.js, enterprise web applications), "request completed" does not always mean "page is ready." The wrapper observes network activity, Fetch/XHR, DOM mutations, and quiet windows to infer when the page is stable enough for the next step. The division of work is simple: **BiDi operates and waits; SeleniumVBA reads the values.** The BiDi API is therefore kept small.
 
 ## Discovery Log
 
@@ -57,7 +57,8 @@ The numbers are names, not a reading order. Start with `Main09`: record your own
 | Purpose | Procedure | Shows |
 |---|---|---|
 | **Start here** | `Main09` | Manual Discovery Log recorder (user actions, popups, iframe DOM changes, dialogs) |
-| **Basics** | `Main05` | Choosing which actions need a post-action wait |
+| **Basics** | `Main01` | Reading a list and a table inside Shadow DOM and an iframe (`FindDeepElements`) |
+| | `Main05` | Choosing which actions need a post-action wait |
 | **Pages and windows** | `Main02` | Lazy-load scrolling with a best-effort quiescence wait |
 | | `Main04` | Waiting for a manual login by URL and post-navigation activity |
 | | `Main06` | Acting inside an iframe by context ID, without frame switching |

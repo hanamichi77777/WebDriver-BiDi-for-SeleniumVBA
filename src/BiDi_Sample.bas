@@ -2,7 +2,7 @@ Attribute VB_Name = "BiDi_Sample"
 Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
-' Version 9.0 / MIT License / Copyright (c) hanamichi77777
+' Version 9.1 / MIT License / Copyright (c) hanamichi77777
 '
 ' Run one MainXX procedure at a time. Live-site selectors and network signals may
 ' change; rediscover them with the Discovery Log instead of adding fixed delays.
@@ -14,6 +14,72 @@ Public Declare PtrSafe Function MESSAGEbox Lib "user32.dll" Alias "MessageBoxA" 
                                 (ByVal hWnd As LongPtr, ByVal lpText As String, ByVal lpCaption As String, ByVal uType As Long) As Long
 Public Const MB_OK = &H0                          ' OK button flag
 Public Const MB_ForeFront = &H40000              ' Topmost flag (MB_TOPMOST)
+
+' Main01 - Reading values inside Shadow DOM and iframes
+' BiDi operates and waits; SeleniumVBA reads. FindDeepElements searches every ShadowRoot and
+' iframe of the tab with one XPath, waits until a match appears, and returns WebElements, so
+' GetText, GetAttribute, GetProperty, and TableToArray work on them.
+' Read the values before the next search or frame switch: elements in an iframe are usable only
+' while SeleniumVBA stays in it. Use driver.SwitchToDefaultContent to leave it.
+Public Sub Main01()
+
+    Dim driver As WebDriver: Set driver = New WebDriver
+    Dim caps As WebCapabilities
+    Dim bidi As BiDiCommandWrapper
+    Dim found As WebElements
+    Dim elem As WebElement
+    Dim tableData As Variant
+    Dim targetUrl As String, msgText As String
+    Dim r As Long, c As Long
+
+    targetUrl = "https://hanamichi77777.github.io/WebDriver-BiDi-for-SeleniumVBA/deep-elements-probe/"
+
+    With driver
+        .StartEdge
+
+        Set caps = .CreateCapabilities
+        caps.EnableBiDiMode
+        .OpenBrowser caps
+
+        ' Connect before opening the page, so that closed ShadowRoots can be searched too.
+        Set bidi = New BiDiCommandWrapper
+        bidi.ConnectTo .GetWebSocketUrl
+
+        ' BiDi: operate
+        bidi.ExecuteNavigateAndGetStatus targetUrl
+        bidi.ExecuteInputValue "//input[@id='keyword']", "chair", searchShadow:=True
+        bidi.ExecuteClick "//button[@id='search']", searchShadow:=True
+
+        ' SeleniumVBA: read a list inside nested Shadow DOM
+        Set found = bidi.FindDeepElements(driver, "//ul[@id='products']/li")
+        msgText = "Products: " & found.Count & vbCrLf
+        For Each elem In found
+            msgText = msgText & "  " & elem.GetText & vbCrLf
+        Next elem
+
+        ' SeleniumVBA: read a table inside an iframe and a closed ShadowRoot
+        Set found = bidi.FindDeepElements(driver, "//table[.//th[normalize-space()='Price']]")
+        If found.Count = 0 Then
+            msgText = msgText & "The price table did not appear."
+        Else
+            tableData = found(1).TableToArray()
+            For r = LBound(tableData, 1) To UBound(tableData, 1)
+                For c = LBound(tableData, 2) To UBound(tableData, 2)
+                    msgText = msgText & tableData(r, c) & vbTab
+                Next c
+                msgText = msgText & vbCrLf
+            Next r
+        End If
+        .SwitchToDefaultContent
+
+        Debug.Print msgText
+        MESSAGEbox 0, msgText, "Main01", MB_OK Or MB_ForeFront
+
+        bidi.Shutdown: Set bidi = Nothing
+        .CloseBrowser: .Shutdown
+    End With
+
+End Sub
 
 ' Main02 - Lazy-load scroll
 ' Replace the URL and result XPath for the target site. The final count is a

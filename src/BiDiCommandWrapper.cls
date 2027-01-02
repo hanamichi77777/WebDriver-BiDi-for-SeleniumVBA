@@ -11,7 +11,7 @@ Option Explicit
 ' WebDriver BiDi for SeleniumVBA
 ' https://github.com/hanamichi77777/WebDriver-BiDi-for-SeleniumVBA
 ' MIT License / Copyright (c) hanamichi77777
-Private Const BIDI_WRAPPER_VERSION As String = "9.0"
+Private Const BIDI_WRAPPER_VERSION As String = "9.1"
 '
 ' BiDiCommandWrapper owns command policy, recovery and SPA synchronization;
 ' BiDiSocketCommunicator owns transport and request IDs.
@@ -624,12 +624,7 @@ Public Enum BiDiElementAction
     ElementActionInputKeys = 2
     ElementActionSelect = 3
     ElementActionSelectText = 4
-    ElementActionGetText = 5
-    ElementActionGetAttribute = 6
-    ElementActionGetProperty = 7
-    ElementActionGetOuterHtml = 8
     ElementActionVisibilityCheck = 9
-    ElementActionGetRawText = 10
 End Enum
 
 Private Enum ElementLocatorKind
@@ -3641,107 +3636,121 @@ failed:
     ReraiseElementLocatorError kind, errorNumber, errorSource, errorDescription, METHOD_NAME
 End Function
 
-' visibleOnly:=True (default) returns the text as displayed, like SeleniumVBA GetText: hidden text
-' is omitted and line breaks are kept. visibleOnly:=False returns textContent as is, hidden text
-' included, with nbsp as a normal space. Up to v8.5 whitespace was collapsed to single spaces.
-Public Function ExecuteGetText(ByVal xpath As Variant, _
-                               Optional ByVal searchTimeoutMs As Long = 10000, _
-                               Optional ByVal contextId As String = "", _
-                               Optional ByVal searchShadow As Boolean = False, _
-                               Optional ByVal requireUnlocker As Boolean = False, _
-                               Optional ByVal visibleOnly As Boolean = True) As String
-    Const METHOD_NAME As String = "ExecuteGetText"
-    Dim kind As ElementLocatorKind
-    On Error GoTo failed
-    kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, xpath)
+' Hands over elements to SeleniumVBA: BiDi operates and waits, SeleniumVBA reads.
+' Searches the tab's document, ShadowRoots and iframes (nested ones included) with one XPath and
+' returns every match in the first frame that has any, as WebElements (Count = 0 when none appears
+' within searchTimeoutMs; 0 = look once). The limit is checked between passes, so a pass in progress
+' is always completed. Hidden elements also match.
+' tabContextId is a tab or window (default: the main context). SeleniumVBA is switched to that tab
+' and stays in the frame where the elements were found; elements in an iframe are usable only until
+' it leaves that frame. Call driver.SwitchToDefaultContent when done. If the search itself
+' fails, SeleniumVBA is returned to the top-level document when possible.
+Public Function FindDeepElements(ByVal driver As WebDriver, _
+                                 ByVal xpath As String, _
+                                 Optional ByVal searchTimeoutMs As Long = 10000, _
+                                 Optional ByVal tabContextId As String = "") As WebElements
+    Const METHOD_NAME As String = "FindDeepElements"
+    Const ERR_WEBDRIVER_NOT_FOUND As Long = 404   ' stale element, no such frame/window
 
-    Dim textAction As BiDiElementAction
-    If visibleOnly Then textAction = ElementActionGetText Else textAction = ElementActionGetRawText
+    If driver Is Nothing Then
+        Err.Raise ERR_ACTION_FAILED, "BiDi:" & METHOD_NAME, "driver must be an open WebDriver."
+    End If
 
-    Dim noValue As Variant
-    ExecuteGetText = CStr(ExecuteElementActionCore( _
-        kind, xpath, textAction, False, noValue, _
-        searchTimeoutMs, False, False, DEFAULT_IDLE_STABLE_MS, DEFAULT_IDLE_TIMEOUT_MS, _
-        False, contextId, METHOD_NAME))
-    Exit Function
+    Dim vXPath As String
+    vXPath = NormalizeShadowXPath(xpath, METHOD_NAME)
 
-failed:
-    Dim errorNumber As Long: errorNumber = Err.Number
-    Dim errorSource As String: errorSource = Err.source
-    Dim errorDescription As String: errorDescription = Err.description
-    ReraiseElementLocatorError kind, errorNumber, errorSource, errorDescription, METHOD_NAME
+    Dim vTimeoutMs As Long
+    If searchTimeoutMs <> 0 Then vTimeoutMs = SanitizeMs(searchTimeoutMs, "searchTimeoutMs", 10000)
+
+    ' For a tab, the browsing context ID is also the WebDriver window handle.
+    Dim targetCtx As String
+    targetCtx = ResolveTargetContext(tabContextId)
+    Dim errNum As Long, errDesc As String
+    errNum = TryActivateTab(driver, targetCtx, errDesc)
+    If errNum <> 0 Then
+        Err.Raise ERR_ACTION_FAILED, "BiDi:" & METHOD_NAME, _
+                  "SeleniumVBA could not switch to the tab " & targetCtx & ". tabContextId must be a " & _
+                  "tab or window, not an iframe (iframes are searched automatically), and driver must " & _
+                  "belong to this session. " & errDesc
+    End If
+
+    If m_debugMode Then
+        Debug.Print "BiDi: Searching deep elements for [" & vXPath & "] (Timeout: " & vTimeoutMs & "ms)"
+    End If
+
+    Dim found As WebElements
+    Dim startTick As Currency
+    startTick = socket_.NowTicks()
+    Do
+        ' A frame replaced during the walk ends the pass with 404 and is retried. A closed tab also
+        ' gives 404, so the tab is checked before the next pass. Other errors are final.
+        Set found = Nothing
+        On Error Resume Next
+        driver.SwitchToDefaultContent
+        If Err.Number = 0 Then Set found = SearchDeepElementsInFrame(driver, vXPath)
+        errNum = Err.Number: errDesc = Err.description
+        On Error GoTo 0
+
+        If errNum = 0 Then
+            If found.Count > 0 Then Exit Do
+        ElseIf errNum <> ERR_WEBDRIVER_NOT_FOUND Then
+            Exit Do
+        ElseIf TryActivateTab(driver, targetCtx, errDesc) <> 0 Then
+            errDesc = "The tab " & targetCtx & " is no longer available. " & errDesc
+            Exit Do
+        End If
+
+        If vTimeoutMs = 0 Then Exit Do
+        If IsTimeout(startTick, CDbl(vTimeoutMs)) Then Exit Do
+        WaitHeartbeat 100
+    Loop
+
+    If errNum <> 0 Then
+        On Error Resume Next
+        driver.SwitchToDefaultContent
+        On Error GoTo 0
+        Err.Raise ERR_ACTION_FAILED, "BiDi:" & METHOD_NAME, errDesc
+    End If
+    Set FindDeepElements = found
 End Function
 
-Public Function ExecuteGetAttribute(ByVal xpath As Variant, _
-                                    ByVal attributeName As String, _
-                                    Optional ByVal searchTimeoutMs As Long = 10000, _
-                                    Optional ByVal contextId As String = "", _
-                                    Optional ByVal searchShadow As Boolean = False, _
-                                    Optional ByVal requireUnlocker As Boolean = False) As Variant
-    Const METHOD_NAME As String = "ExecuteGetAttribute"
-    Dim kind As ElementLocatorKind
-    On Error GoTo failed
-    kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, xpath)
-
-    ExecuteGetAttribute = ExecuteElementActionCore( _
-        kind, xpath, ElementActionGetAttribute, True, attributeName, _
-        searchTimeoutMs, False, False, DEFAULT_IDLE_STABLE_MS, DEFAULT_IDLE_TIMEOUT_MS, _
-        False, contextId, METHOD_NAME)
-    Exit Function
-
-failed:
-    Dim errorNumber As Long: errorNumber = Err.Number
-    Dim errorSource As String: errorSource = Err.source
-    Dim errorDescription As String: errorDescription = Err.description
-    ReraiseElementLocatorError kind, errorNumber, errorSource, errorDescription, METHOD_NAME
+' Returns 0 when SeleniumVBA is on the tab; otherwise the error number, with its text in errDesc.
+' errDesc is left unchanged on success.
+Private Function TryActivateTab(ByVal driver As WebDriver, _
+                                ByVal tabContextId As String, _
+                                ByRef errDesc As String) As Long
+    On Error Resume Next
+    driver.Windows.Item(tabContextId).Activate
+    TryActivateTab = Err.Number
+    If Err.Number <> 0 Then errDesc = Err.description
 End Function
 
-Public Function ExecuteGetProperty(ByVal xpath As Variant, _
-                                   ByVal propertyName As String, _
-                                   Optional ByVal searchTimeoutMs As Long = 10000, _
-                                   Optional ByVal contextId As String = "", _
-                                   Optional ByVal searchShadow As Boolean = False, _
-                                   Optional ByVal requireUnlocker As Boolean = False) As Variant
-    Const METHOD_NAME As String = "ExecuteGetProperty"
-    Dim kind As ElementLocatorKind
-    On Error GoTo failed
-    kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, xpath)
+' Searches SeleniumVBA's current frame, then its child frames. On success the driver stays in the
+' frame that matched; otherwise it is back in the frame where the call started.
+Private Function SearchDeepElementsInFrame(ByVal driver As WebDriver, _
+                                           ByVal xpath As String) As WebElements
+    Dim js As String, found As WebElements, frameElem As WebElement
 
-    ExecuteGetProperty = ExecuteElementActionCore( _
-        kind, xpath, ElementActionGetProperty, True, propertyName, _
-        searchTimeoutMs, False, False, DEFAULT_IDLE_STABLE_MS, DEFAULT_IDLE_TIMEOUT_MS, _
-        False, contextId, METHOD_NAME)
-    Exit Function
+    js = "const x=arguments[0],o=[];const w=r=>{const d=r.nodeType===9,c=d?r:r.firstChild;" & _
+         "if(c){const s=document.evaluate(d?x:'..'+x,c,null,7,null);" & _
+         "for(let i=0;i<s.snapshotLength;i++){const n=s.snapshotItem(i);if(n.nodeType===1)o.push(n);}}" & _
+         "for(const e of r.querySelectorAll('*')){if(e.shadowRoot)w(e.shadowRoot);}};" & _
+         "w(document);return o;"
+    Set found = driver.ExecuteScript(js, xpath)
 
-failed:
-    Dim errorNumber As Long: errorNumber = Err.Number
-    Dim errorSource As String: errorSource = Err.source
-    Dim errorDescription As String: errorDescription = Err.description
-    ReraiseElementLocatorError kind, errorNumber, errorSource, errorDescription, METHOD_NAME
-End Function
+    If found.Count = 0 Then
+        js = "const o=[];const w=r=>{for(const e of r.querySelectorAll('*')){" & _
+             "if(e.tagName==='IFRAME'||e.tagName==='FRAME')o.push(e);" & _
+             "if(e.shadowRoot)w(e.shadowRoot);}};w(document);return o;"
+        For Each frameElem In driver.ExecuteScript(js)
+            driver.SwitchToFrame frameElem
+            Set found = SearchDeepElementsInFrame(driver, xpath)
+            If found.Count > 0 Then Exit For
+            driver.SwitchToParentFrame
+        Next frameElem
+    End If
 
-Public Function ExecuteGetOuterHtml(ByVal xpath As Variant, _
-                                    Optional ByVal searchTimeoutMs As Long = 10000, _
-                                    Optional ByVal contextId As String = "", _
-                                    Optional ByVal searchShadow As Boolean = False, _
-                                    Optional ByVal requireUnlocker As Boolean = False) As String
-    Const METHOD_NAME As String = "ExecuteGetOuterHtml"
-    Dim kind As ElementLocatorKind
-    On Error GoTo failed
-    kind = SelectElementLocatorKind(searchShadow, requireUnlocker, METHOD_NAME, xpath)
-
-    Dim noValue As Variant
-    ExecuteGetOuterHtml = CStr(ExecuteElementActionCore( _
-        kind, xpath, ElementActionGetOuterHtml, False, noValue, _
-        searchTimeoutMs, False, False, DEFAULT_IDLE_STABLE_MS, DEFAULT_IDLE_TIMEOUT_MS, _
-        False, contextId, METHOD_NAME))
-    Exit Function
-
-failed:
-    Dim errorNumber As Long: errorNumber = Err.Number
-    Dim errorSource As String: errorSource = Err.source
-    Dim errorDescription As String: errorDescription = Err.description
-    ReraiseElementLocatorError kind, errorNumber, errorSource, errorDescription, METHOD_NAME
+    Set SearchDeepElementsInFrame = found
 End Function
 
 Private Function NewLocalValue(ByVal valueType As String, ByVal Value As Variant) As Dictionary
@@ -3797,8 +3806,7 @@ Private Function IsStaleElementFailure(ByVal errNum As Long, _
 
         If isShellJsError Then
             If errDesc = "STALE_ELEMENT" Or _
-               errDesc = "STALE_ELEMENT_PRE_INPUT" Or _
-               errDesc = "Element is no longer connected." Then
+               errDesc = "STALE_ELEMENT_PRE_INPUT" Then
                 IsStaleElementFailure = True
                 Exit Function
             End If
@@ -3819,18 +3827,6 @@ Private Function IsStaleElementFailure(ByVal errNum As Long, _
     End If
 End Function
 
-Private Sub ValidateDomMemberName(ByVal Value As String, _
-                                  ByVal parameterName As String, _
-                                  ByVal callerName As String)
-    If Len(Value) = 0 Then
-        Err.Raise ERR_ACTION_FAILED, "BiDi:" & callerName, parameterName & " must not be empty."
-    End If
-    If InStr(Value, Chr$(0)) > 0 Then
-        Err.Raise ERR_ACTION_FAILED, "BiDi:" & callerName, _
-                  parameterName & " contains a null byte (Chr$(0))."
-    End If
-End Sub
-
 Private Function RequireBooleanResult(ByVal Value As Variant, _
                                       ByVal callerName As String, _
                                       ByVal resultName As String) As Boolean
@@ -3839,25 +3835,6 @@ Private Function RequireBooleanResult(ByVal Value As Variant, _
                   "The " & resultName & " result was not a Boolean value."
     End If
     RequireBooleanResult = CBool(Value)
-End Function
-
-Private Function RequireStringResult(ByVal Value As Variant, _
-                                     ByVal callerName As String, _
-                                     ByVal resultName As String) As String
-    If IsEmpty(Value) Or IsNull(Value) Or IsObject(Value) Then
-        Err.Raise ERR_ACTION_FAILED, "BiDi:" & callerName, _
-                  "The " & resultName & " result was not a string value."
-    End If
-    RequireStringResult = CStr(Value)
-End Function
-
-Private Function RequireScalarResult(ByVal Value As Variant, _
-                                     ByVal callerName As String, _
-                                     ByVal invalidMessage As String) As Variant
-    If IsEmpty(Value) Or IsObject(Value) Then
-        Err.Raise ERR_ACTION_FAILED, "BiDi:" & callerName, invalidMessage
-    End If
-    RequireScalarResult = Value
 End Function
 
 Public Function ExecuteSessionSubscribe(ByVal events As Variant, _
@@ -6484,7 +6461,7 @@ Private Function VisibleMatchIndexJs() As String
     VisibleMatchIndexJs = js
 End Function
 
-' Interactive actions prefer a visible match; readers and file inputs keep document order.
+' Interactive actions prefer a visible match; visibility checks and file inputs keep document order.
 Private Function PrefersVisibleTarget(ByVal actionKey As String) As Boolean
     If m_noVisibleMatchPreference Then Exit Function
     Select Case LCase$(actionKey)
@@ -6542,18 +6519,6 @@ Private Sub ResolveElementActionSpec(ByVal actionType As BiDiElementAction, _
             actionKey = "select_text"
             requiresValue = True
             defaultWaitNetworkIdle = True
-        Case ElementActionGetText
-            actionKey = "get_text"
-        Case ElementActionGetRawText
-            actionKey = "get_raw_text"
-        Case ElementActionGetAttribute
-            actionKey = "get_attribute"
-            requiresValue = True
-        Case ElementActionGetProperty
-            actionKey = "get_property"
-            requiresValue = True
-        Case ElementActionGetOuterHtml
-            actionKey = "get_outer_html"
         Case ElementActionVisibilityCheck
             actionKey = "visibility_check"
         Case Else
@@ -6589,12 +6554,6 @@ Private Function ExecuteElementActionCore(ByVal locatorKind As ElementLocatorKin
     ElseIf hasValue Then
         Err.Raise ERR_ACTION_FAILED, "BiDi:" & callerName, _
                   "Action '" & actionKey & "' does not accept a value argument."
-    End If
-
-    If actionType = ElementActionGetAttribute Then
-        ValidateDomMemberName CStr(Value), "attributeName", callerName
-    ElseIf actionType = ElementActionGetProperty Then
-        ValidateDomMemberName CStr(Value), "propertyName", callerName
     End If
 
     Dim shouldWaitNetworkIdle As Boolean
@@ -6647,20 +6606,6 @@ Private Function ExecuteElementActionCore(ByVal locatorKind As ElementLocatorKin
     cleanResult = GetCleanResult(rawResult)
 
     Select Case actionType
-        Case ElementActionGetText, ElementActionGetRawText
-            ExecuteElementActionCore = RequireStringResult( _
-                cleanResult, callerName, "text")
-        Case ElementActionGetAttribute
-            ExecuteElementActionCore = RequireScalarResult( _
-                cleanResult, callerName, _
-                "The attribute result was not a scalar value or Null.")
-        Case ElementActionGetProperty
-            ExecuteElementActionCore = RequireScalarResult( _
-                cleanResult, callerName, _
-                "The property result was not a supported scalar value or Null.")
-        Case ElementActionGetOuterHtml
-            ExecuteElementActionCore = RequireStringResult( _
-                cleanResult, callerName, "outerHTML")
         Case ElementActionVisibilityCheck
             ExecuteElementActionCore = RequireBooleanResult( _
                 cleanResult, callerName, "visibility")
@@ -15506,50 +15451,6 @@ Private Function GetActionJs(ByVal actionType As String) As String
             js = js & "for(let i=0;i<s.options.length;i++){if(n(s.options[i].text)===target){s.selectedIndex=i;f=true;break;}} "
             js = js & "if(!f)throw new Error('Option text not found: '+t); s.scrollIntoView({block:'center'}); s.focus(); if(!s.isConnected)throw new Error('STALE_ELEMENT'); " & rp
             js = js & "s.dispatchEvent(new Event('input',{bubbles:true})); s.dispatchEvent(new Event('change',{bubbles:true})); s.blur(); return true;} catch(err){throw err;}"
-
-        Case "get_raw_text"
-            js = js & "const e=arguments[0]; if(!e||!e.isConnected)throw new Error('Element is no longer connected.'); "
-            js = js & "return(e.textContent||'').replace(/\xA0/g,' ');"
-
-        Case "get_text"
-            ' Displayed text, following the rules of WebDriver Get Element Text (SeleniumVBA GetText).
-            ' An element with display:contents (every <slot> by default) has no box, so checkVisibility
-            ' reports it as hidden. Its visibility and clipping are taken from bx(n), the nearest boxed ancestor.
-            ' L = lines, P = nbsp marker for preserved spaces, cs = style cache, clip = cut off by overflow.
-            js = js & "const e=arguments[0];if(!e||!e.isConnected)throw new Error('Element is no longer connected.');const L=[''],P=String.fromCharCode(160);"
-            js = js & "const vis=n=>{if(/^(NOSCRIPT|SCRIPT|STYLE|TEMPLATE)$/.test(n.tagName))return false;if(/^OPT(ION|GROUP)$/.test(n.tagName)){const s=n.closest('select');if(s)n=s;}"
-            js = js & "if(cs(n).d==='contents'){if(getComputedStyle(n).visibility!=='visible')return false;n=bx(n);}return !n||n.checkVisibility({opacityProperty:true,visibilityProperty:true});};"
-            js = js & "const C=new WeakMap(),cs=n=>{let c=C.get(n);if(!c){const g=getComputedStyle(n);c={d:g.display,w:g.whiteSpace||'normal',t:g.textTransform,p:g.position,x:g.overflowX,y:g.overflowY};C.set(n,c);}return c;};"
-            js = js & "const up=n=>n.parentElement||(n.getRootNode()||{}).host||null;const bx=n=>{while(n&&cs(n).d==='contents')n=n.assignedSlot||up(n);return n;};const sz=n=>{const r=n.getBoundingClientRect();return r.width>0&&r.height>0;};"
-            js = js & "const off=n=>{const r=n.getBoundingClientRect();if(r.right+scrollX<=0&&r.width>0||r.bottom+scrollY<=0&&r.height>0)return true;let p=cs(n).p;"
-            js = js & "for(let a=up(n);a&&a!==document.body&&a!==document.documentElement&&p!=='fixed';a=up(a)){const c=cs(a);if(p==='absolute'&&c.p==='static')continue;p=c.p;if(c.d==='inline'||c.d==='contents'||(c.x==='visible'&&c.y==='visible'))continue;"
-            js = js & "const q=a.getBoundingClientRect();if(q.width<=0||q.height<=0)return true;"
-            js = js & "if(c.x==='hidden'&&(r.left>=q.right||r.right<=q.left)||c.y==='hidden'&&(r.top>=q.bottom||r.bottom<=q.top))return true;}return false;};"
-            js = js & "const K=new WeakMap(),clip=n=>{if(K.has(n))return K.get(n);let v=false;const c=cs(n);if(c.d!=='contents'){if(c.d!=='inline'&&(c.x!=='visible'||c.y!=='visible')&&!sz(n))v=true;else v=off(n)&&Array.from(n.children).every(k=>clip(k)||!sz(k));}K.set(n,v);return v;};"
-            js = js & "const walk=(n,ok,ws,tt)=>{if(n.nodeType===3){if(!ok)return;let t=n.nodeValue.replace(/[\u200b\u200e\u200f]/g,'').replace(/\r\n?/g,'\n');"
-            js = js & "if(ws==='normal'||ws==='nowrap')t=t.replace(/\n/g,' ');"
-            js = js & "t=/^(pre|pre-wrap|break-spaces)$/.test(ws)?t.replace(/[ \f\t\v\u2028\u2029]/g,P):t.replace(/[ \f\t\v\u2028\u2029]+/g,' ');"
-            js = js & "if(tt==='uppercase')t=t.toUpperCase();else if(tt==='lowercase')t=t.toLowerCase();else if(tt==='capitalize')t=t.replace(/(^|[^\p{L}\p{N}_'])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase());"
-            js = js & "let k=L.length-1;if(L[k].endsWith(' ')&&t.startsWith(' '))t=t.slice(1);L[k]+=t;return;}if(n.nodeType!==1)return;if(n.tagName==='BR'){L.push('');return;}"
-            js = js & "const c=cs(n),d=c.d,td=n.tagName==='TD'||d==='table-cell';"
-            js = js & "const blk=!/^(TD|SLOT)$/.test(n.tagName)&&!/^(inline|inline-block|inline-table|none|table-cell|table-column|table-column-group)$/.test(d);if(blk&&/\S/.test(L[L.length-1]))L.push('');"
-            js = js & "const b=bx(n),s=vis(n)&&!(b&&clip(b)),w=c.w;const q=n.shadowRoot?n.shadowRoot.childNodes:(n.tagName==='SLOT'&&n.assignedNodes().length?n.assignedNodes():n.childNodes);"
-            js = js & "for(const x of q)walk(x,s,w,c.t);const z=L[L.length-1];if(td&&z&&!z.endsWith(' '))L[L.length-1]+=' ';if(blk&&/\S/.test(z))L.push('');};walk(e,false,'normal','none');"
-            js = js & "const tr=s=>s.replace(/^[^\S\xa0]+|[^\S\xa0]+$/g,'');return tr(L.map(tr).join('\n')).replace(/\xa0/g,' ');"
-
-        Case "get_attribute"
-            js = js & "const e=arguments[0],n=arguments[1]; if(!e||!e.isConnected)throw new Error('Element is no longer connected.'); "
-            js = js & "return e.getAttribute(n);"
-
-        Case "get_property"
-            js = js & "const e=arguments[0],n=arguments[1]; if(!e||!e.isConnected)throw new Error('Element is no longer connected.'); "
-            js = js & "const v=e[n]; if(v===undefined)throw new Error('Property is undefined: '+n); "
-            js = js & "if(v===null||typeof v==='string'||typeof v==='boolean'||typeof v==='number')return v; "
-            js = js & "throw new Error('Property is not a supported scalar value: '+n);"
-
-        Case "get_outer_html"
-            js = js & "const e=arguments[0]; if(!e||!e.isConnected)throw new Error('Element is no longer connected.'); "
-            js = js & "return e.outerHTML;"
 
         Case "visibility_check"
             js = js & "const e=arguments[0]; if(!e||!e.isConnected)return false; const s=window.getComputedStyle(e),r=e.getBoundingClientRect(); "
